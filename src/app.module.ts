@@ -13,6 +13,7 @@ import { AssessmentsModule } from './assessments/assessments.module';
 import { AuthModule } from './auth/auth.module';
 import { ResponsesModule } from './responses/responses.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
+import { LensModule } from './lens/lens.module';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { JwtAuthGuard } from './auth/jwt-auth.guard';
     ActivitiesModule,
     AssessmentsModule,
     ResponsesModule,
+    LensModule,
   ],
   controllers: [AppController],
   providers: [
