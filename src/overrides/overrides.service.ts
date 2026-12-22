@@ -359,6 +359,19 @@ export class OverridesService {
     });
   }
 
+  /**
+   * Leave currentValue out for non-admins under EVIDENCE_STEP: when no view has a band yet it is
+   * the stored running score, which is never shown. The shown number is in the Lens results.
+   */
+  async forViewer(row: OverrideRequest, viewerRole?: string): Promise<Partial<OverrideRequest>> {
+    if (!(await this.settingsService.hidesRawScoresFrom(viewerRole))) {
+      return row;
+    }
+    const visible: Partial<OverrideRequest> = { ...row };
+    delete visible.currentValue;
+    return visible;
+  }
+
   async listForPerson(personId: string): Promise<OverrideRequest[]> {
     return this.dataSource.getRepository(OverrideRequest).find({
       where: { personId },

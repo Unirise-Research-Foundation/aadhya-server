@@ -86,11 +86,11 @@ describe('E3: Lens results, Living Plan, and Employer consent-scoped rehearsal r
   });
 
   describe('GET /lens/:personId/results', () => {
-    it('allows linked TEACHER, linked PARENT and the student; denies FACILITATOR, EMPLOYER and unlinked users with 403', async () => {
+    it('allows linked TEACHER, linked FACILITATOR, linked PARENT and the student; denies EMPLOYER and unlinked users with 403', async () => {
       const { guard } = createAccessHarness();
 
       for (const denied of [
-        { id: TEACHER_LINKED_ID, role: 'FACILITATOR' },
+        { id: TEACHER_UNLINKED_ID, role: 'FACILITATOR' },
         { id: PARENT_UNLINKED_ID, role: 'PARENT' },
         { id: TEACHER_UNLINKED_ID, role: 'STUDENT' },
         { id: EMPLOYER_ID, role: 'EMPLOYER' },
@@ -107,6 +107,7 @@ describe('E3: Lens results, Living Plan, and Employer consent-scoped rehearsal r
       }
 
       for (const allowed of [
+        { id: TEACHER_LINKED_ID, role: 'FACILITATOR' },
         { id: TEACHER_LINKED_ID, role: 'TEACHER' },
         { id: PARENT_LINKED_ID, role: 'PARENT' },
         { id: STUDENT_ID, role: 'STUDENT' },
@@ -122,22 +123,22 @@ describe('E3: Lens results, Living Plan, and Employer consent-scoped rehearsal r
       }
     });
 
-    it('gives a TEACHER number, band, views and flag, but no number while under research', async () => {
-      const { results } = await buildLensService().getResults(STUDENT_ID, {
-        viewerRole: 'TEACHER',
-        now,
-      });
-      const byKey = Object.fromEntries(results.map((r) => [r.key, r]));
+    it.each(['TEACHER', 'FACILITATOR'])(
+      'gives a %s number, band, views and flag, but no number while under research',
+      async (viewerRole) => {
+        const { results } = await buildLensService().getResults(STUDENT_ID, { viewerRole, now });
+        const byKey = Object.fromEntries(results.map((r) => [r.key, r]));
 
-      expect(results).toHaveLength(8);
-      expect(byKey.kin).toMatchObject({ score: 77.3, band: 'GREEN', viewsDiffer: false });
-      expect(byKey.spa.viewsDiffer).toBe(true);
-      expect(byKey.spa.views?.map((v) => v.respondentRole)).toEqual(['TEACHER', 'PARENT']);
-      expect(byKey.log.reCheckDue).toBe(true);
-      expect(byKey.mus).toMatchObject({ band: 'UNDER_RESEARCH', score: null, top3: false });
-      expect(byKey.mus.views?.[0].score).toBeNull();
-      expect(results.filter((r) => r.top3).map((r) => r.key)).toEqual(['spa', 'kin', 'log']);
-    });
+        expect(results).toHaveLength(8);
+        expect(byKey.kin).toMatchObject({ score: 77.3, band: 'GREEN', viewsDiffer: false });
+        expect(byKey.spa.viewsDiffer).toBe(true);
+        expect(byKey.spa.views?.map((v) => v.respondentRole)).toEqual(['TEACHER', 'PARENT']);
+        expect(byKey.log.reCheckDue).toBe(true);
+        expect(byKey.mus).toMatchObject({ band: 'UNDER_RESEARCH', score: null, top3: false });
+        expect(byKey.mus.views?.[0].score).toBeNull();
+        expect(results.filter((r) => r.top3).map((r) => r.key)).toEqual(['spa', 'kin', 'log']);
+      },
+    );
 
     it('shows URF_ADMIN the numbers of views that are still under research', async () => {
       const { results } = await buildLensService().getResults(STUDENT_ID, {
@@ -213,6 +214,7 @@ describe('E3: Lens results, Living Plan, and Employer consent-scoped rehearsal r
 
       for (const denied of [
         { id: TEACHER_UNLINKED_ID, role: 'TEACHER' },
+        { id: TEACHER_LINKED_ID, role: 'FACILITATOR' },
         { id: STUDENT_ID, role: 'STUDENT' },
         { id: EMPLOYER_ID, role: 'EMPLOYER' },
       ]) {

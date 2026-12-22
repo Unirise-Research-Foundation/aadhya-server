@@ -195,7 +195,7 @@ Golden: P-02 (made-up vision 25, mobility 70) as R01 with tactile+audio -> visio
 ## 4. Access (first release)
 
 ### 4.1 User roles
-URF_ADMIN, TEACHER, FACILITATOR (submits Lens sheets and session observations for own students, nothing else; setting `access.facilitatorAsTeacher` widens this to TEACHER), PARENT, STUDENT, EMPLOYER (Talent Bridge read API). (School Administrator from the old seed: open point; default = not a separate role.)
+URF_ADMIN, TEACHER, FACILITATOR (submits Lens sheets and session observations and reads Lens results for own students; no living plan, rehearsals or override requests; setting `access.facilitatorAsTeacher` widens this to TEACHER), PARENT, STUDENT, EMPLOYER (Talent Bridge read API). (School Administrator from the old seed: open point; default = not a separate role.)
 
 ### 4.2 Permission matrix
 

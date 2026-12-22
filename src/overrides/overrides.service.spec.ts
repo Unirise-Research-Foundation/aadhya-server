@@ -201,6 +201,7 @@ function createOverridesHarness() {
   } as unknown as DataSource;
 
   const settingsService = {
+    hidesRawScoresFrom: jest.fn(async (role?: string) => role !== 'URF_ADMIN'),
     get: jest.fn(async (key: string) =>
       key === 'twinworks.physicalMinimums' ? rawPhysicalDraft.groups : 30,
     ),
@@ -265,6 +266,16 @@ describe('OverridesService workflow (E2: raise, lower, dual-admin confirm, doubl
     expect(request.currentValue).toBe(77.3);
     const applied = await service.apply(request.id, { id: ADMIN_1_ID, role: 'URF_ADMIN' });
     expect(applied.status).toBe('CONFIRM_NEEDED');
+  });
+
+  it('shows currentValue to URF_ADMIN only', async () => {
+    const { service } = createOverridesHarness();
+    const row = { id: 'o1', currentValue: 70, requestedValue: 80 } as OverrideRequest;
+    await expect(service.forViewer(row, 'TEACHER')).resolves.toEqual({
+      id: 'o1',
+      requestedValue: 80,
+    });
+    await expect(service.forViewer(row, 'URF_ADMIN')).resolves.toEqual(row);
   });
 
   it('requires a non-empty reason and valid finite requestedValue within [floor, cap]', async () => {

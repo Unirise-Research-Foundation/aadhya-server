@@ -256,7 +256,7 @@ describe('Access control: Spec 4.2 permission matrix (table-driven, all 66 cells
     FACILITATOR: {
       'lens.submit': 'OWN_STUDENTS',
       'session.observe': 'OWN_STUDENTS',
-      'lens.read': 'NONE',
+      'lens.read': 'OWN_STUDENTS',
       'plan.read': 'NONE',
       'score.history.read': 'NONE',
       'override.request': 'NONE',

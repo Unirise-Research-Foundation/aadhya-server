@@ -104,10 +104,7 @@ export class ResponsesController {
       },
     );
 
-    if (
-      callerRole === 'FACILITATOR' ||
-      (result.scoringModel === 'EVIDENCE_STEP' && callerRole !== 'URF_ADMIN')
-    ) {
+    if (result.scoringModel === 'EVIDENCE_STEP' && callerRole !== 'URF_ADMIN') {
       return {
         acknowledged: true,
         domain: result.domain,
@@ -132,14 +129,14 @@ export class ResponsesController {
     @CurrentUser() user?: any,
   ) {
     const rows = await this.responsesService.findAll({ personId, activityId, limit, offset });
-    return await this.responsesService.forViewer(rows, user?.role);
+    return await this.responsesService.forViewer(rows, user);
   }
 
   @Get('my-responses')
   @Version('1')
   async getMyResponses(@CurrentUser() user: any) {
     const rows = await this.responsesService.findByPerson(user.id ?? user.sub);
-    return await this.responsesService.forViewer(rows, user.role);
+    return await this.responsesService.forViewer(rows, user);
   }
 
   @Get('my-stats')
@@ -162,7 +159,7 @@ export class ResponsesController {
   @RequirePermission('score.history.read', { allowSelf: true, personIdSource: 'params' })
   async findByPerson(@Param('personId', ParseUUIDPipe) personId: string, @CurrentUser() user: any) {
     const rows = await this.responsesService.findByPerson(personId);
-    return await this.responsesService.forViewer(rows, user?.role);
+    return await this.responsesService.forViewer(rows, user);
   }
 
   @Get('activity/:activityId')

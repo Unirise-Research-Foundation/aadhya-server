@@ -35,14 +35,19 @@ export class OverridesController {
   @Version('1')
   @RequirePermission('override.request', { personIdSource: 'body' })
   async createRequest(@Body() dto: CreateOverrideRequestDto, @CurrentUser() user: any) {
-    return this.overridesService.createRequest(dto, user.id);
+    const request = await this.overridesService.createRequest(dto, user.id);
+    return this.overridesService.forViewer(request, user.role);
   }
 
   @Get('person/:personId')
   @Version('1')
   @RequirePermission('override.request', { personIdSource: 'params' })
-  async listForPerson(@Param('personId', new ParseUUIDPipe()) personId: string) {
-    return this.overridesService.listForPerson(personId);
+  async listForPerson(
+    @Param('personId', new ParseUUIDPipe()) personId: string,
+    @CurrentUser() user: any,
+  ) {
+    const requests = await this.overridesService.listForPerson(personId);
+    return Promise.all(requests.map((row) => this.overridesService.forViewer(row, user.role)));
   }
 
   @Post(':id/apply')

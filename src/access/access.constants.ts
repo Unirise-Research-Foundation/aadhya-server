@@ -66,7 +66,7 @@ export function normalizeUserRole(role: string | null | undefined): UserRole | n
 /** Roles that may see Lens numbers. Everyone else sees bands and guidance only. */
 export function canSeeLensNumbers(role: string | null | undefined): boolean {
   const normalized = normalizeUserRole(role);
-  return normalized === 'URF_ADMIN' || normalized === 'TEACHER';
+  return normalized === 'URF_ADMIN' || normalized === 'TEACHER' || normalized === 'FACILITATOR';
 }
 
 export interface RolePermissionSeedRow {
@@ -105,10 +105,10 @@ export const DEFAULT_ROLE_PERMISSIONS: ReadonlyArray<RolePermissionSeedRow> = Ob
   { role: 'TEACHER', action: 'rehearsal.read', scope: 'OWN_STUDENTS' },
   { role: 'TEACHER', action: 'fairness.read', scope: 'NONE' },
 
-  // FACILITATOR: records answers and session notes only (setting access.facilitatorAsTeacher widens this)
+  // FACILITATOR: records answers and session notes, reads results (access.facilitatorAsTeacher widens this)
   { role: 'FACILITATOR', action: 'lens.submit', scope: 'OWN_STUDENTS' },
   { role: 'FACILITATOR', action: 'session.observe', scope: 'OWN_STUDENTS' },
-  { role: 'FACILITATOR', action: 'lens.read', scope: 'NONE' },
+  { role: 'FACILITATOR', action: 'lens.read', scope: 'OWN_STUDENTS' },
   { role: 'FACILITATOR', action: 'plan.read', scope: 'NONE' },
   { role: 'FACILITATOR', action: 'score.history.read', scope: 'NONE' },
   { role: 'FACILITATOR', action: 'override.request', scope: 'NONE' },

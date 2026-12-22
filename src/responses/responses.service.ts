@@ -283,13 +283,19 @@ export class ResponsesService {
     });
   }
 
-  /** Remove score fields from response rows for viewers who may see bands only. */
-  async forViewer(rows: Response[], viewerRole?: string): Promise<Partial<Response>[]> {
-    if (!(await this.settingsService.hidesRawScoresFrom(viewerRole))) {
+  /**
+   * Under EVIDENCE_STEP a non-admin gets only the answers they gave themselves, without scores.
+   * Other people's answers would let a student work out the separate views.
+   */
+  async forViewer(
+    rows: Response[],
+    viewer?: { id: string; role?: string },
+  ): Promise<Partial<Response>[]> {
+    if (!(await this.settingsService.hidesRawScoresFrom(viewer?.role))) {
       return rows;
     }
     return rows
-      .filter((row) => row.kind !== 'OVERRIDE')
+      .filter((row) => row.kind === 'ANSWER' && viewer && row.observerId === viewer.id)
       .map((row) => {
         const visible: Partial<Response> = { ...row };
         for (const field of SCORE_FIELDS) {

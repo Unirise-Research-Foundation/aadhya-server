@@ -51,8 +51,8 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 ### Lens
 
 - `GET /lens/questions`: Returns active Lens statements for the current `activeVersion`. Authenticated users.
-- `GET /lens/:personId/report`: Returns full Lens report. Requires `lens.read` (`URF_ADMIN` all, `TEACHER` own students, `PARENT` own child, `STUDENT` self). `PARENT` and `STUDENT` get no numbers or answer counts. Enforces all-64 completion (`422`) when `scoring.model = LEGACY_SUM` and `lens.requireAll64 = true`.
-- `GET /lens/:personId/results`: Returns per-intelligence `{ band, bandLabel, guidance, top3, reCheckDue }`. Requires `lens.read`. `URF_ADMIN` and `TEACHER` also get `score`, `views` and `viewsDiffer` (see section 6a). `PARENT` and `STUDENT` get the band only. Under `EVIDENCE_STEP`, `UNDER_RESEARCH` rows never expose a number to non-admins.
+- `GET /lens/:personId/report`: Returns full Lens report. Requires `lens.read` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `PARENT` own child, `STUDENT` self). `PARENT` and `STUDENT` get no numbers or answer counts. Enforces all-64 completion (`422`) when `scoring.model = LEGACY_SUM` and `lens.requireAll64 = true`.
+- `GET /lens/:personId/results`: Returns per-intelligence `{ band, bandLabel, guidance, top3, reCheckDue }`. Requires `lens.read`. `URF_ADMIN`, `TEACHER` and `FACILITATOR` also get `score`, `views` and `viewsDiffer` (see section 6a). `PARENT` and `STUDENT` get the band only. Under `EVIDENCE_STEP`, `UNDER_RESEARCH` rows never expose a number to non-admins.
 
 ### Living Plan
 
@@ -60,9 +60,9 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 
 ### Responses
 
-- `POST /responses/submit-answer`: Submits an answer. Requires `lens.submit` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `PARENT` own child, `STUDENT` self only). `FACILITATOR` only ever gets an acknowledgement. Server derives `observerId` (`user.id`; admin delegation audited) and `respondentRole` (`STUDENT`, `TEACHER`, `PARENT`). Only `URF_ADMIN`, `TEACHER` and `FACILITATOR` may set `profileHidden`.
+- `POST /responses/submit-answer`: Submits an answer. Requires `lens.submit` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `PARENT` own child, `STUDENT` self only). Server derives `observerId` (`user.id`; admin delegation audited) and `respondentRole` (`STUDENT`, `TEACHER`, `PARENT`). Only `URF_ADMIN`, `TEACHER` and `FACILITATOR` may set `profileHidden`.
 - `GET /responses`, `GET /responses/person/:personId`, `GET /responses/person/:personId/stats`: Require `score.history.read` (`URF_ADMIN`) or self (`personId === user.id`).
-- `GET /responses/my-responses`, `GET /responses/my-stats`: Scoped to authenticated user id. Under `EVIDENCE_STEP`, non-admins get their own rows without score fields.
+- `GET /responses/my-responses`, `GET /responses/my-stats`: Scoped to authenticated user id. Under `EVIDENCE_STEP`, non-admins get only the answers they gave themselves, without score fields. The routes above that allow self follow the same rule.
 - `POST /responses`, `GET /responses/:id`, `GET /responses/activity/:activityId`: `URF_ADMIN` only.
 
 ### Scoring and Settings
@@ -83,7 +83,7 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 
 ### Overrides
 
-- `POST /overrides`: Creates a `PENDING` override request (reason required). Requires `override.request` (`URF_ADMIN` all, `TEACHER` own students). Never changes scores directly.
+- `POST /overrides`: Creates a `PENDING` override request (reason required). Requires `override.request` (`URF_ADMIN` all, `TEACHER` own students). Never changes scores directly. Under `EVIDENCE_STEP`, `currentValue` is returned to `URF_ADMIN` only.
 - `GET /overrides/person/:personId`: Lists override requests for a student. Requires `override.request`.
 - `POST /overrides/:id/apply`: `URF_ADMIN` only. Body `{ password }`: the admin's own password, wrong password returns `403`. Raises immediately move to `APPLIED`, write a `responses` row with `kind = OVERRIDE` and `setValue`, and recompute. Lowers move to `CONFIRM_NEEDED` without touching scores. Double-apply returns `409`.
 - `POST /overrides/:id/confirm`: `URF_ADMIN` only (`override.apply.lower`). Needs `{ password }` like `apply`. Must be a different `URF_ADMIN` than `appliedBy` (same admin returns `403`). Writes the `OVERRIDE` row, recomputes, and sets `APPLIED`. Double-confirm returns `409`.
@@ -132,7 +132,7 @@ Stored in `role_permissions` (default deny on missing row, unknown role, or `NON
 | ---------------------- | --------- | -------------- | -------------- | ----------- | ------- | ---------------- |
 | `lens.submit`          | `ALL`     | `OWN_STUDENTS` | `OWN_STUDENTS` | `OWN_CHILD` | `SELF`  | `NONE`           |
 | `session.observe`      | `ALL`     | `OWN_STUDENTS` | `OWN_STUDENTS` | `NONE`      | `NONE`  | `NONE`           |
-| `lens.read`            | `ALL`     | `OWN_STUDENTS` | `NONE`         | `OWN_CHILD` | `SELF`  | `NONE`           |
+| `lens.read`            | `ALL`     | `OWN_STUDENTS` | `OWN_STUDENTS` | `OWN_CHILD` | `SELF`  | `NONE`           |
 | `plan.read`            | `ALL`     | `OWN_STUDENTS` | `NONE`         | `OWN_CHILD` | `NONE`  | `NONE`           |
 | `score.history.read`   | `ALL`     | `NONE`         | `NONE`         | `NONE`      | `NONE`  | `NONE`           |
 | `override.request`     | `ALL`     | `OWN_STUDENTS` | `NONE`         | `NONE`      | `NONE`  | `NONE`           |

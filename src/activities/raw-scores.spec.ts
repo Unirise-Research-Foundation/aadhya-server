@@ -12,7 +12,15 @@ describe('Raw scores on the older routes', () => {
     getIntelligences: jest.fn(async () => ({ intelligences: { musical: 55 } })),
     getPhysical: jest.fn(async () => ({ physical: { vision: 55 } })),
   };
-  const row = { id: 'r1', kind: 'ANSWER', answerCode: 2, newScore: 55, scoreChange: 5 } as any;
+  const row = {
+    id: 'r1',
+    kind: 'ANSWER',
+    observerId: 's1',
+    answerCode: 2,
+    newScore: 55,
+    scoreChange: 5,
+  } as any;
+  const teacherRow = { ...row, id: 'r2', observerId: 't1' };
   const responsesFor = (model: string) =>
     new ResponsesService(
       { find: jest.fn(async () => [row]) } as any,
@@ -38,13 +46,15 @@ describe('Raw scores on the older routes', () => {
   it('stay unchanged under LEGACY_SUM', async () => {
     const controller = new ActivitiesController(activities as any, settingsFor('LEGACY_SUM'));
     await expect(controller.getMyIntelligences(student)).resolves.toBeDefined();
-    await expect(responsesFor('LEGACY_SUM').forViewer([row], 'STUDENT')).resolves.toEqual([row]);
+    await expect(responsesFor('LEGACY_SUM').forViewer([row, teacherRow], student)).resolves.toEqual(
+      [row, teacherRow],
+    );
   });
 
-  it('are removed from a student own answers and stats under EVIDENCE_STEP', async () => {
+  it("and answers by other people are removed from a student's own record under EVIDENCE_STEP", async () => {
     const service = responsesFor('EVIDENCE_STEP');
-    await expect(service.forViewer([row], 'STUDENT')).resolves.toEqual([
-      { id: 'r1', kind: 'ANSWER', answerCode: 2 },
+    await expect(service.forViewer([row, teacherRow], student)).resolves.toEqual([
+      { id: 'r1', kind: 'ANSWER', observerId: 's1', answerCode: 2 },
     ]);
     await expect(service.getPersonStats('s1', 'STUDENT')).resolves.not.toHaveProperty(
       'totalScoreGained',

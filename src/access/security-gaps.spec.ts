@@ -31,7 +31,7 @@ function makeCtx(
 
 describe('Security review gap closures (E1)', () => {
   describe('Gap 1: GET /lens/:personId/report IDOR prevention', () => {
-    it('allows URF_ADMIN, linked TEACHER, linked PARENT and the student, and denies everyone else with 403', async () => {
+    it('allows URF_ADMIN, linked TEACHER, linked FACILITATOR, linked PARENT and the student, and denies everyone else with 403', async () => {
       const { guard } = createAccessHarness();
 
       await expect(
@@ -53,6 +53,7 @@ describe('Security review gap closures (E1)', () => {
       ).resolves.toBe(true);
 
       for (const allowedUser of [
+        { id: TEACHER_LINKED_ID, role: 'FACILITATOR' },
         { id: PARENT_LINKED_ID, role: 'PARENT' },
         { id: STUDENT_ID, role: 'STUDENT' },
       ]) {
@@ -68,7 +69,7 @@ describe('Security review gap closures (E1)', () => {
 
       for (const deniedUser of [
         { id: TEACHER_UNLINKED_ID, role: 'TEACHER' },
-        { id: TEACHER_LINKED_ID, role: 'FACILITATOR' },
+        { id: TEACHER_UNLINKED_ID, role: 'FACILITATOR' },
         { id: PARENT_UNLINKED_ID, role: 'PARENT' },
         { id: OTHER_STUDENT_ID, role: 'STUDENT' },
         { id: EMPLOYER_ID, role: 'EMPLOYER' },
@@ -223,12 +224,8 @@ describe('Security review gap closures (E1)', () => {
       return { controller: new ResponsesController(mockService as any), mockService };
     };
 
-    it('acknowledges a FACILITATOR without scores, also under LEGACY_SUM', async () => {
+    it('records a FACILITATOR answer under the facilitator role and acknowledges it', async () => {
       const { controller, mockService } = buildController();
-      mockService.submitAnswer.mockResolvedValue({
-        scores: { musical: 55 },
-        domain: 'intelligence',
-      } as any);
 
       const resp = (await controller.submitAnswer(
         { activityId: ACTIVITY_ID, optionValue: 1, personId: STUDENT_ID },
