@@ -1,64 +1,43 @@
-import {
-  Body,
-  Controller,
-  Get,
-  Param,
-  ParseUUIDPipe,
-  Post,
-  Query,
-  UseGuards,
-  Version,
-} from '@nestjs/common';
+import { Controller, Get, Param, ParseUUIDPipe, UseGuards, Version } from '@nestjs/common';
+import { PermissionsGuard } from '../access/permissions.guard';
+import { RequirePermission } from '../access/require-permission.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { Roles } from '../auth/roles.decorator';
-import { RolesGuard } from '../auth/roles.guard';
-import {
-  CompleteLensAssessmentDto,
-  StartLensAssessmentDto,
-  SubmitLensAnswerDto,
-} from './dto/lens-assessment.dto';
-import { LensAssessmentsService } from './lens-assessments.service';
-import { LensSeedService } from './lens-seed.service';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { LensService } from './lens.service';
 
 @Controller({
   path: 'lens',
   version: '1',
 })
-@UseGuards(RolesGuard)
-@Roles('educator', 'admin', 'parent', 'facilitator', 'user')
+@UseGuards(JwtAuthGuard)
 export class LensController {
-  constructor(
-    private readonly lensSeedService: LensSeedService,
-    private readonly lensAssessmentsService: LensAssessmentsService,
-  ) {}
+  constructor(private readonly lensService: LensService) {}
 
-  @Get('instruments/:code')
+  @Get('questions')
   @Version('1')
-  getInstrument(@Param('code') code: string, @Query('lang') lang?: string) {
-    return this.lensSeedService.getLocalizedInstrument(code, lang);
+  async getQuestions() {
+    return this.lensService.getActiveQuestions();
   }
 
-  @Post('assessments/start')
+  @Get(':personId/report')
   @Version('1')
-  async startAssessment(@Body() dto: StartLensAssessmentDto, @CurrentUser() user: any) {
-    return await this.lensAssessmentsService.startAssessment(dto, user?.id);
+  @UseGuards(PermissionsGuard)
+  @RequirePermission('lens.read', { personIdSource: 'params' })
+  async getReport(
+    @Param('personId', new ParseUUIDPipe()) personId: string,
+    @CurrentUser() user: any,
+  ) {
+    return this.lensService.getReport(personId, { viewerRole: user?.role });
   }
 
-  @Post('assessments/answer')
+  @Get(':personId/results')
   @Version('1')
-  async submitAnswer(@Body() dto: SubmitLensAnswerDto) {
-    return await this.lensAssessmentsService.submitAnswer(dto);
-  }
-
-  @Post('assessments/complete')
-  @Version('1')
-  async completeAssessment(@Body() dto: CompleteLensAssessmentDto) {
-    return await this.lensAssessmentsService.completeAssessment(dto);
-  }
-
-  @Get('assessments/:id')
-  @Version('1')
-  async findOne(@Param('id', new ParseUUIDPipe()) id: string) {
-    return await this.lensAssessmentsService.findOne(id);
+  @UseGuards(PermissionsGuard)
+  @RequirePermission('lens.read', { personIdSource: 'params' })
+  async getResults(
+    @Param('personId', new ParseUUIDPipe()) personId: string,
+    @CurrentUser() user: any,
+  ) {
+    return this.lensService.getResults(personId, { viewerRole: user?.role });
   }
 }

@@ -13,7 +13,16 @@ import { AssessmentsModule } from './assessments/assessments.module';
 import { AuthModule } from './auth/auth.module';
 import { ResponsesModule } from './responses/responses.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
+import { TrajectoryModule } from './trajectory/trajectory.module';
+import { SessionsModule } from './trajectory/sessions/sessions.module';
+import { SettingsModule } from './settings/settings.module';
 import { LensModule } from './lens/lens.module';
+import { ScoringModule } from './scoring/scoring.module';
+import { ProjectOModule } from './project-o/project-o.module';
+import { TwinWorksModule } from './twinworks/twinworks.module';
+import { AccessModule } from './access/access.module';
+import { OverridesModule } from './overrides/overrides.module';
+import { PlanModule } from './plan/plan.module';
 
 @Module({
   imports: [
@@ -31,7 +40,16 @@ import { LensModule } from './lens/lens.module';
     ActivitiesModule,
     AssessmentsModule,
     ResponsesModule,
+    TrajectoryModule,
+    SessionsModule,
+    SettingsModule,
     LensModule,
+    ScoringModule,
+    ProjectOModule,
+    TwinWorksModule,
+    AccessModule,
+    OverridesModule,
+    PlanModule,
   ],
   controllers: [AppController],
   providers: [

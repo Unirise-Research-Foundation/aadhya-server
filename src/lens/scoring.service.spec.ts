@@ -1,6 +1,6 @@
 import { BadRequestException, UnprocessableEntityException } from '@nestjs/common';
 import { DOMAIN_ORDER, DomainCode, InstrumentItem, ResponseCode } from './types/instrument';
-import { LensSeedService } from './lens-seed.service';
+import { LensInstrumentService } from './lens-instrument.service';
 import {
   IncompleteAssessmentError,
   LensScoringService,
@@ -34,7 +34,7 @@ function buildFixtureAnswers(
 }
 
 describe('LensScoringService (ZERO_FLOOR_V1)', () => {
-  const seedService = new LensSeedService();
+  const seedService = new LensInstrumentService();
   const scoringService = new LensScoringService();
   const seed = seedService.getInstrumentSeed('EBA_OBS');
 

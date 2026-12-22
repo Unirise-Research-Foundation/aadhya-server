@@ -1,17 +1,48 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
+import { canSeeLensNumbers, normalizeUserRole, type UserRole } from '../access/access.constants';
+import { AccessService } from '../access/access.service';
 import { LensAssessment } from '../entities/lens-assessment.entity';
 import { LensConsent } from '../entities/lens-consent.entity';
 import { Person } from '../entities/person.entity';
 import {
   CompleteLensAssessmentDto,
+  LensRespondentRole,
   StartLensAssessmentDto,
   SubmitLensAnswerDto,
 } from './dto/lens-assessment.dto';
-import { LensSeedService } from './lens-seed.service';
+import { LensInstrumentService } from './lens-instrument.service';
 import { ProjectOService } from './project-o.service';
 import { LensScoringService } from './scoring.service';
+import type { ScoringResult } from './types/instrument';
+
+export interface LensActor {
+  id: string;
+  role?: string | null;
+}
+
+const RESPONDENT_BY_ROLE: Partial<Record<UserRole, LensRespondentRole>> = {
+  TEACHER: 'TEACHER',
+  FACILITATOR: 'FACILITATOR',
+  PARENT: 'PARENT',
+  STUDENT: 'SELF',
+};
+
+/** Parents and students see bands only, as in the Lens report. */
+function resultForRole(result: ScoringResult, role?: string | null) {
+  return canSeeLensNumbers(role)
+    ? result
+    : {
+        instrument: result.instrument,
+        domains: result.domains.map(({ code, band }) => ({ code, band })),
+      };
+}
 
 @Injectable()
 export class LensAssessmentsService {
@@ -22,13 +53,14 @@ export class LensAssessmentsService {
     private readonly consentRepository: Repository<LensConsent>,
     @InjectRepository(Person)
     private readonly personRepository: Repository<Person>,
-    private readonly lensSeedService: LensSeedService,
+    private readonly lensInstrumentService: LensInstrumentService,
     private readonly lensScoringService: LensScoringService,
     private readonly projectOService: ProjectOService,
+    private readonly accessService: AccessService,
   ) {}
 
-  async startAssessment(dto: StartLensAssessmentDto, actorId?: string): Promise<LensAssessment> {
-    const seed = this.lensSeedService.getInstrumentSeed(dto.instrumentCode);
+  async startAssessment(dto: StartLensAssessmentDto, actor: LensActor): Promise<LensAssessment> {
+    const seed = this.lensInstrumentService.getInstrumentSeed(dto.instrumentCode);
 
     const person = await this.personRepository.findOne({
       where: { id: dto.subjectPersonId, deletedAt: IsNull() },
@@ -59,7 +91,8 @@ export class LensAssessmentsService {
       instrumentVersion: seed.instrument.version,
       subjectPersonId: dto.subjectPersonId,
       subjectStudentId: dto.subjectStudentId ?? null,
-      respondentRole: dto.respondentRole,
+      // Only admins may record on behalf of another role
+      respondentRole: RESPONDENT_BY_ROLE[normalizeUserRole(actor.role)!] ?? dto.respondentRole,
       observerCode: dto.observerCode,
       language: dto.language ?? 'en',
       schoolName: dto.schoolName ?? null,
@@ -68,19 +101,19 @@ export class LensAssessmentsService {
       answers: {},
       result: null,
       completedAt: null,
-      createdByPersonId: actorId ?? null,
+      createdByPersonId: actor.id,
     });
 
     return await this.assessmentRepository.save(assessment);
   }
 
-  async submitAnswer(dto: SubmitLensAnswerDto) {
-    const assessment = await this.findOne(dto.assessmentId);
+  async submitAnswer(dto: SubmitLensAnswerDto, actor: LensActor) {
+    const assessment = await this.findForActor(dto.assessmentId, actor);
     if (assessment.status === 'completed') {
       throw new BadRequestException('Completed Lens assessment cannot be modified');
     }
 
-    const seed = this.lensSeedService.getInstrumentSeed(assessment.instrumentCode);
+    const seed = this.lensInstrumentService.getInstrumentSeed(assessment.instrumentCode);
     const validItem = seed.items.some((item) => item.itemKey === dto.itemKey);
     if (!validItem) {
       throw new BadRequestException(
@@ -106,9 +139,9 @@ export class LensAssessmentsService {
     };
   }
 
-  async completeAssessment(dto: CompleteLensAssessmentDto) {
-    const assessment = await this.findOne(dto.assessmentId);
-    const seed = this.lensSeedService.getInstrumentSeed(assessment.instrumentCode);
+  async completeAssessment(dto: CompleteLensAssessmentDto, actor: LensActor) {
+    const assessment = await this.findForActor(dto.assessmentId, actor);
+    const seed = this.lensInstrumentService.getInstrumentSeed(assessment.instrumentCode);
 
     const scoring = this.lensScoringService.scoreAssessment({
       instrument: seed.instrument,
@@ -127,16 +160,35 @@ export class LensAssessmentsService {
       assessmentId: saved.id,
       status: saved.status,
       completedAt: saved.completedAt,
-      scoring,
+      scoring: resultForRole(scoring, actor.role),
     };
   }
 
-  async findOne(id: string): Promise<LensAssessment> {
+  async getAssessment(id: string, actor: LensActor) {
+    const assessment = await this.findForActor(id, actor);
+    return {
+      ...assessment,
+      result: assessment.result ? resultForRole(assessment.result, actor.role) : null,
+    };
+  }
+
+  /** Only the person who started an assessment, or an admin, may open it, and only while linked. */
+  private async findForActor(id: string, actor: LensActor): Promise<LensAssessment> {
     const assessment = await this.assessmentRepository.findOne({
       where: { id, deletedAt: IsNull() },
     });
     if (!assessment) {
       throw new NotFoundException(`Lens assessment with ID ${id} not found`);
+    }
+    const isAdmin = normalizeUserRole(actor.role) === 'URF_ADMIN';
+    const access = await this.accessService.checkAccess({
+      userId: actor.id,
+      role: actor.role,
+      action: 'lens.submit',
+      targetPersonId: assessment.subjectPersonId,
+    });
+    if (!access.allowed || (!isAdmin && assessment.createdByPersonId !== actor.id)) {
+      throw new ForbiddenException('You can only open Lens assessments that you started');
     }
     return assessment;
   }

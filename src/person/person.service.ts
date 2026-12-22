@@ -1,11 +1,11 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Person } from '../entities/person.entity';
 import { Relationships } from '../entities/relationships.entity';
 import { IsNull, Repository } from 'typeorm';
+import type { UserRole } from '../access/access.constants';
 import { CreatePersonDto } from './dto/create-person.dto';
 import { UpdatePersonDto } from './dto/update-person.dto';
-import * as bcrypt from 'bcrypt';
 
 @Injectable()
 export class PersonService {
@@ -71,6 +71,23 @@ export class PersonService {
     return this.personRepository.save(person);
   }
 
+  async changeRole(personId: string, role: UserRole, adminId: string) {
+    // Keeps at least one URF_ADMIN: nobody can remove their own admin role
+    if (personId === adminId) {
+      throw new ForbiddenException('You cannot change your own role');
+    }
+
+    const result = await this.personRepository.update(
+      { id: personId, deletedAt: IsNull() },
+      { role },
+    );
+    if (!result.affected) {
+      throw new NotFoundException(`Person with id ${personId} not found`);
+    }
+
+    return { id: personId, role };
+  }
+
   async softDeletePerson(personId: string): Promise<any> {
     const person = await this.personRepository.findOne({
       where: { id: personId, deletedAt: IsNull() },
@@ -109,39 +126,5 @@ export class PersonService {
           createdAt: person.createdAt,
         };
       });
-  }
-
-  async addChild(
-    educatorId: string,
-    dto: CreatePersonDto,
-  ): Promise<any> {
-    const hashedPassword = await bcrypt.hash(dto.name.toLowerCase().replace(/\s+/g, '_'), 10);
-
-    const child = this.personRepository.create({
-      name: dto.name,
-      yob: dto.yob,
-      username: `${dto.name.toLowerCase().replace(/\s+/g, '_')}_${Date.now()}`,
-      password: hashedPassword,
-      role: 'user',
-    });
-
-    const savedChild = await this.personRepository.save(child);
-
-    const relationship = this.relationshipsRepository.create({
-      personId: educatorId,
-      relatedPersonId: savedChild.id,
-      relationType: 'educator',
-    });
-
-    await this.relationshipsRepository.save(relationship);
-
-    return {
-      id: savedChild.id,
-      name: savedChild.name,
-      username: savedChild.username,
-      yob: savedChild.yob,
-      role: savedChild.role,
-      createdAt: savedChild.createdAt,
-    };
   }
 }

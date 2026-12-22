@@ -20,11 +20,21 @@ export class Person extends CommonEntity {
   @Column({ unique: true })
   username: string;
 
-  @Column()
+  // select: false keeps the hash out of every query; only login opts in with addSelect.
+  @Column({ select: false })
   password: string; // hashed password
 
-  @Column()
+  @Column({ default: 'STUDENT' })
   role: string;
+
+  @Column({ type: 'varchar', length: 32, nullable: true })
+  gender?: string | null;
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  shade?: string | null;
+
+  @Column({ type: 'jsonb', nullable: true })
+  metadata?: Record<string, any> | null;
 
   @OneToOne(() => Intelligence, (intelligence) => intelligence.person)
   intelligence?: Intelligence;

@@ -1,16 +1,19 @@
-import { NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { LensAssessment } from '../entities/lens-assessment.entity';
 import { LensConsent } from '../entities/lens-consent.entity';
 import { Person } from '../entities/person.entity';
 import { LensAssessmentsService } from './lens-assessments.service';
-import { LensSeedService } from './lens-seed.service';
+import { LensInstrumentService } from './lens-instrument.service';
 import { ConsentRequiredError, ProjectOService } from './project-o.service';
 import { IncompleteAssessmentError, LensScoringService } from './scoring.service';
+import type { ScoringResult } from './types/instrument';
 
 describe('LensAssessmentsService Vertical Slice', () => {
-  const seedService = new LensSeedService();
+  const seedService = new LensInstrumentService();
   const scoringService = new LensScoringService();
   const projectOService = new ProjectOService();
+
+  const teacher = { id: '110e8400-e29b-41d4-a716-446655440001', role: 'TEACHER' };
 
   const createService = () => {
     const store = new Map<string, LensAssessment>();
@@ -34,6 +37,8 @@ describe('LensAssessmentsService Vertical Slice', () => {
       findOne: jest.fn(),
     };
 
+    const mockAccessService = { checkAccess: jest.fn().mockResolvedValue({ allowed: true }) };
+
     const service = new LensAssessmentsService(
       mockAssessmentRepo as any,
       mockConsentRepo as any,
@@ -41,9 +46,10 @@ describe('LensAssessmentsService Vertical Slice', () => {
       seedService,
       scoringService,
       projectOService,
+      mockAccessService as any,
     );
 
-    return { service, mockAssessmentRepo, mockConsentRepo, mockPersonRepo };
+    return { service, mockAssessmentRepo, mockConsentRepo, mockPersonRepo, mockAccessService };
   };
 
   it('loads 64 EBA_OBS items from read-only seed and falls back UI es/hi to en', () => {
@@ -62,13 +68,16 @@ describe('LensAssessmentsService Vertical Slice', () => {
     // Missing consent throws 403 ConsentRequiredError
     mockConsentRepo.findOne.mockResolvedValueOnce(null);
     await expect(
-      service.startAssessment({
-        instrumentCode: 'EBA_OBS',
-        subjectPersonId: personId,
-        subjectStudentId: 'GA-05-DEM-00107-1',
-        respondentRole: 'TEACHER',
-        observerCode: 'T-A',
-      }),
+      service.startAssessment(
+        {
+          instrumentCode: 'EBA_OBS',
+          subjectPersonId: personId,
+          subjectStudentId: 'GA-05-DEM-00107-1',
+          respondentRole: 'TEACHER',
+          observerCode: 'T-A',
+        },
+        teacher,
+      ),
     ).rejects.toThrow(ConsentRequiredError);
 
     // Sample DEM consent allows start
@@ -90,36 +99,83 @@ describe('LensAssessmentsService Vertical Slice', () => {
         language: 'en',
         nepStage: 'Secondary',
       },
-      personId,
+      teacher,
     );
     expect(started.status).toBe('in_progress');
 
     // Completing with 63/64 throws 422 IncompleteAssessmentError
     const seed = seedService.getInstrumentSeed('EBA_OBS');
     for (const item of seed.items.slice(0, 63)) {
-      await service.submitAnswer({
-        assessmentId: started.id,
-        itemKey: item.itemKey,
-        responseCode: item.domainCode === 'N' ? 1 : 3,
-      });
+      await service.submitAnswer(
+        {
+          assessmentId: started.id,
+          itemKey: item.itemKey,
+          responseCode: item.domainCode === 'N' ? 1 : 3,
+        },
+        teacher,
+      );
     }
-    await expect(service.completeAssessment({ assessmentId: started.id })).rejects.toThrow(
+    await expect(service.completeAssessment({ assessmentId: started.id }, teacher)).rejects.toThrow(
       IncompleteAssessmentError,
     );
 
     // Submit final item and complete
     const lastItem = seed.items[63];
-    await service.submitAnswer({
-      assessmentId: started.id,
-      itemKey: lastItem.itemKey,
-      responseCode: lastItem.domainCode === 'N' ? 1 : 3,
-    });
+    await service.submitAnswer(
+      {
+        assessmentId: started.id,
+        itemKey: lastItem.itemKey,
+        responseCode: lastItem.domainCode === 'N' ? 1 : 3,
+      },
+      teacher,
+    );
 
-    const completed = await service.completeAssessment({ assessmentId: started.id });
+    const completed = await service.completeAssessment({ assessmentId: started.id }, teacher);
     expect(completed.status).toBe('completed');
-    const nDomain = completed.scoring.domains.find((d) => d.code === 'N')!;
+    const nDomain = (completed.scoring as ScoringResult).domains.find((d) => d.code === 'N')!;
     expect(nDomain.points).toBe(40);
     expect(nDomain.band).toBe('GREEN');
-    expect(completed.scoring.top3[0]).toBe('N');
+    expect((completed.scoring as ScoringResult).top3[0]).toBe('N');
+  });
+
+  it('keeps records to whoever started them, derives the respondent role and hides numbers from parents', async () => {
+    const { service, mockPersonRepo, mockAccessService } = createService();
+    const parent = { id: '220e8400-e29b-41d4-a716-446655440002', role: 'PARENT' };
+    const personId = '550e8400-e29b-41d4-a716-446655440000';
+    mockPersonRepo.findOne.mockResolvedValue({ id: personId } as Person);
+
+    const started = await service.startAssessment(
+      {
+        instrumentCode: 'EBA_OBS',
+        subjectPersonId: personId,
+        respondentRole: 'TEACHER',
+        observerCode: 'P-1',
+      },
+      parent,
+    );
+    expect(started.respondentRole).toBe('PARENT');
+
+    const answer = { assessmentId: started.id, itemKey: 'x', responseCode: 1 };
+    await expect(service.submitAnswer(answer, teacher)).rejects.toThrow(ForbiddenException);
+    await expect(service.getAssessment(started.id, teacher)).rejects.toThrow(ForbiddenException);
+    await expect(
+      service.getAssessment(started.id, { id: 'admin', role: 'URF_ADMIN' }),
+    ).resolves.toMatchObject({ id: started.id });
+
+    for (const item of seedService.getInstrumentSeed('EBA_OBS').items) {
+      await service.submitAnswer(
+        { assessmentId: started.id, itemKey: item.itemKey, responseCode: 1 },
+        parent,
+      );
+    }
+    const completed = await service.completeAssessment({ assessmentId: started.id }, parent);
+    expect(completed.scoring.domains[0]).toEqual({ code: expect.any(String), band: 'GREEN' });
+    expect(completed.scoring).not.toHaveProperty('top3');
+    const read = await service.getAssessment(started.id, parent);
+    expect(JSON.stringify(read.result)).not.toMatch(/points|pct|avgCode|rank/);
+
+    // A removed link closes the record again
+    mockAccessService.checkAccess.mockResolvedValue({ allowed: false });
+    await expect(service.getAssessment(started.id, parent)).rejects.toThrow(ForbiddenException);
   });
 });
