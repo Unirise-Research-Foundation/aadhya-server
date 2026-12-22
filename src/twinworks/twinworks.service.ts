@@ -14,6 +14,8 @@ import { Role } from '../entities/role.entity';
 import { Support } from '../entities/support.entity';
 import type { ConsentScope } from '../project-o/project-o.interfaces';
 import { ProjectOStubGuardService } from '../project-o/project-o-guard.service';
+import type { PhysicalMinimumGroups } from '../settings/settings.schema';
+import { SettingsService } from '../settings/settings.service';
 import type { RehearseDto } from './dto/rehearse.dto';
 import {
   rehearsePlacement,
@@ -38,6 +40,10 @@ export interface RehearseOptions {
   viewerRole?: string;
 }
 
+function minimumsForRole(groups: PhysicalMinimumGroups, roleId: string): Role['physicalMinimums'] {
+  return Object.values(groups).find((group) => group.roles.includes(roleId))?.minimums ?? {};
+}
+
 @Injectable()
 export class TwinWorksService {
   constructor(
@@ -52,14 +58,20 @@ export class TwinWorksService {
     @InjectRepository(Physical)
     private readonly physicalRepository: Repository<Physical>,
     private readonly projectOGuard: ProjectOStubGuardService,
+    private readonly settingsService: SettingsService,
   ) {}
 
   async listRoles(stream?: string): Promise<Role[]> {
     const where = stream ? { stream } : {};
-    return this.roleRepository.find({
+    const roles = await this.roleRepository.find({
       where,
       order: { id: 'ASC' },
     });
+    const minimums = await this.settingsService.get('twinworks.physicalMinimums');
+    return roles.map((role) => ({
+      ...role,
+      physicalMinimums: minimumsForRole(minimums, role.id),
+    }));
   }
 
   async listSupports(): Promise<Support[]> {
@@ -132,7 +144,10 @@ export class TwinWorksService {
       family: role.family,
       stream: role.stream,
       demand: role.demand,
-      physicalMinimums: role.physicalMinimums ?? {},
+      physicalMinimums: minimumsForRole(
+        await this.settingsService.get('twinworks.physicalMinimums'),
+        role.id,
+      ),
       colourVisionCheck: Boolean(role.colourVisionCheck),
       source: role.source,
       tagging: role.tagging,

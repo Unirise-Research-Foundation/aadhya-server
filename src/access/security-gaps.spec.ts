@@ -31,7 +31,7 @@ function makeCtx(
 
 describe('Security review gap closures (E1)', () => {
   describe('Gap 1: GET /lens/:personId/report IDOR prevention', () => {
-    it('allows URF_ADMIN (all) and linked TEACHER only, and denies everyone else with 403', async () => {
+    it('allows URF_ADMIN, linked TEACHER, linked PARENT and the student, and denies everyone else with 403', async () => {
       const { guard } = createAccessHarness();
 
       await expect(
@@ -52,10 +52,25 @@ describe('Security review gap closures (E1)', () => {
         ),
       ).resolves.toBe(true);
 
-      for (const deniedUser of [
-        { id: TEACHER_UNLINKED_ID, role: 'TEACHER' },
+      for (const allowedUser of [
         { id: PARENT_LINKED_ID, role: 'PARENT' },
         { id: STUDENT_ID, role: 'STUDENT' },
+      ]) {
+        await expect(
+          guard.canActivate(
+            makeCtx(LensController, LensController.prototype.getReport, {
+              user: allowedUser,
+              params: { personId: STUDENT_ID },
+            }),
+          ),
+        ).resolves.toBe(true);
+      }
+
+      for (const deniedUser of [
+        { id: TEACHER_UNLINKED_ID, role: 'TEACHER' },
+        { id: TEACHER_LINKED_ID, role: 'FACILITATOR' },
+        { id: PARENT_UNLINKED_ID, role: 'PARENT' },
+        { id: OTHER_STUDENT_ID, role: 'STUDENT' },
         { id: EMPLOYER_ID, role: 'EMPLOYER' },
       ]) {
         await expect(
@@ -207,6 +222,29 @@ describe('Security review gap closures (E1)', () => {
       };
       return { controller: new ResponsesController(mockService as any), mockService };
     };
+
+    it('acknowledges a FACILITATOR without scores, also under LEGACY_SUM', async () => {
+      const { controller, mockService } = buildController();
+      mockService.submitAnswer.mockResolvedValue({
+        scores: { musical: 55 },
+        domain: 'intelligence',
+      } as any);
+
+      const resp = (await controller.submitAnswer(
+        { activityId: ACTIVITY_ID, optionValue: 1, personId: STUDENT_ID },
+        { id: TEACHER_LINKED_ID, role: 'FACILITATOR', rawRole: 'FACILITATOR' },
+      )) as any;
+
+      expect(resp.acknowledged).toBe(true);
+      expect(resp.scores).toBeUndefined();
+      expect(mockService.submitAnswer).toHaveBeenCalledWith(
+        ACTIVITY_ID,
+        1,
+        STUDENT_ID,
+        undefined,
+        expect.objectContaining({ respondentRole: 'FACILITATOR', observerId: TEACHER_LINKED_ID }),
+      );
+    });
 
     it('prevents STUDENT from submitting for another personId, spoofing observerId, spoofing respondentRole, or setting profileHidden', async () => {
       const { guard } = createAccessHarness();

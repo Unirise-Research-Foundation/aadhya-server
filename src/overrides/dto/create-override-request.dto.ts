@@ -28,6 +28,12 @@ export class CreateOverrideRequestDto {
   reason: string;
 }
 
+export class ConfirmPasswordDto {
+  @IsString()
+  @IsNotEmpty()
+  password: string;
+}
+
 export class RejectOverrideRequestDto {
   @IsOptional()
   @IsString()

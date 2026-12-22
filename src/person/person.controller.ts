@@ -34,17 +34,9 @@ export class PersonController {
   @Get('my-children')
   @Version('1')
   @UseGuards(RolesGuard)
-  @Roles('educator')
+  @Roles('educator', 'facilitator')
   async getMyChildren(@CurrentUser() user: any) {
     return this.personService.getMyChildren(user.id);
-  }
-
-  @Post('add-child')
-  @Version('1')
-  @UseGuards(RolesGuard)
-  @Roles('educator')
-  async addChild(@CurrentUser() user: any, @Body() dto: CreatePersonDto) {
-    return this.personService.addChild(user.id, dto);
   }
 
   @Get()

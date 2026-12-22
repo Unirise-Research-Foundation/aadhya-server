@@ -225,7 +225,7 @@ function buildContext(
   } as unknown as ExecutionContext;
 }
 
-describe('Access control: Spec 4.2 permission matrix (table-driven, all 55 cells)', () => {
+describe('Access control: Spec 4.2 permission matrix (table-driven, all 66 cells)', () => {
   const expectedMatrix: Record<UserRole, Record<PermissionAction, PermissionScope>> = {
     URF_ADMIN: {
       'lens.submit': 'ALL',
@@ -253,10 +253,23 @@ describe('Access control: Spec 4.2 permission matrix (table-driven, all 55 cells
       'rehearsal.read': 'OWN_STUDENTS',
       'fairness.read': 'NONE',
     },
+    FACILITATOR: {
+      'lens.submit': 'OWN_STUDENTS',
+      'session.observe': 'OWN_STUDENTS',
+      'lens.read': 'NONE',
+      'plan.read': 'NONE',
+      'score.history.read': 'NONE',
+      'override.request': 'NONE',
+      'override.apply.raise': 'NONE',
+      'override.apply.lower': 'NONE',
+      'settings.edit': 'NONE',
+      'rehearsal.read': 'NONE',
+      'fairness.read': 'NONE',
+    },
     PARENT: {
       'lens.submit': 'OWN_CHILD',
       'session.observe': 'NONE',
-      'lens.read': 'NONE',
+      'lens.read': 'OWN_CHILD',
       'plan.read': 'OWN_CHILD',
       'score.history.read': 'NONE',
       'override.request': 'NONE',
@@ -269,7 +282,7 @@ describe('Access control: Spec 4.2 permission matrix (table-driven, all 55 cells
     STUDENT: {
       'lens.submit': 'SELF',
       'session.observe': 'NONE',
-      'lens.read': 'NONE',
+      'lens.read': 'SELF',
       'plan.read': 'NONE',
       'score.history.read': 'NONE',
       'override.request': 'NONE',
@@ -301,9 +314,9 @@ describe('Access control: Spec 4.2 permission matrix (table-driven, all 55 cells
     }
   }
 
-  it('has exactly 55 seeded cells covering all 5 roles x 11 actions', () => {
-    expect(DEFAULT_ROLE_PERMISSIONS).toHaveLength(55);
-    expect(matrixCases).toHaveLength(55);
+  it('has exactly 66 seeded cells covering all 6 roles x 11 actions', () => {
+    expect(DEFAULT_ROLE_PERMISSIONS).toHaveLength(66);
+    expect(matrixCases).toHaveLength(66);
   });
 
   test.each(matrixCases)(
@@ -401,7 +414,7 @@ describe('Access control: Spec 4.2 permission matrix (table-driven, all 55 cells
 
       // NONE -> always 403 even with linked user or self
       const actorId =
-        role === 'TEACHER'
+        role === 'TEACHER' || role === 'FACILITATOR'
           ? TEACHER_LINKED_ID
           : role === 'PARENT'
             ? PARENT_LINKED_ID
@@ -419,10 +432,25 @@ describe('Access control: Spec 4.2 permission matrix (table-driven, all 55 cells
 });
 
 describe('Default deny, legacy role mapping, and relationship link types', () => {
+  it.each([
+    [false, 'FACILITATOR'],
+    [true, 'TEACHER'],
+  ])('access.facilitatorAsTeacher=%s makes a facilitator act as %s', async (setting, role) => {
+    const authService = new AuthService(
+      { findOne: jest.fn(async () => ({ id: TEACHER_LINKED_ID, role: 'FACILITATOR' })) } as any,
+      {} as any,
+      { get: jest.fn(async () => setting) } as any,
+    );
+    await expect(authService.validateUser(TEACHER_LINKED_ID)).resolves.toMatchObject({
+      role,
+      rawRole: 'FACILITATOR',
+    });
+  });
+
   it('normalizes legacy role values safely without breaking logins', async () => {
     expect(normalizeUserRole('user')).toBe('STUDENT');
     expect(normalizeUserRole('educator')).toBe('TEACHER');
-    expect(normalizeUserRole('FACILITATOR')).toBe('TEACHER');
+    expect(normalizeUserRole('FACILITATOR')).toBe('FACILITATOR');
     expect(normalizeUserRole('admin')).toBe('URF_ADMIN');
     expect(normalizeUserRole('URF_ADMIN')).toBe('URF_ADMIN');
     expect(normalizeUserRole('PARENT')).toBe('PARENT');
@@ -472,6 +500,7 @@ describe('Default deny, legacy role mapping, and relationship link types', () =>
         }),
       } as any,
       new JwtService({ secret: 'test-secret' }),
+      { get: jest.fn(async () => false) } as any,
     );
 
     const userLogin = await authService.login({ username: 'dummy_user', password: 'dummy_user' });

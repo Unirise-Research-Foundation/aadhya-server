@@ -3,7 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Setting } from '../entities/setting.entity';
 import { DEFAULT_SCORING_SETTINGS } from '../scoring';
-import { DEFAULT_SETTINGS_VALUES, SETTINGS_KEYS } from './settings.schema';
+import { DEFAULT_SETTINGS_VALUES, SETTINGS_KEYS, validateSettingValue } from './settings.schema';
 import { SettingsService } from './settings.service';
 
 describe('SettingsService', () => {
@@ -210,6 +210,49 @@ describe('SettingsService', () => {
         }),
       ).resolves.toBeDefined();
       await expect(service.set('lens.requireAll64', false)).resolves.toBeDefined();
+    });
+
+    it('holds the agreed vision/movement minimums for all 33 roles', () => {
+      const groups = DEFAULT_SETTINGS_VALUES['twinworks.physicalMinimums'];
+      const table = Object.fromEntries(
+        Object.entries(groups).map(([name, group]) => [
+          name,
+          [group.roles.length, group.minimums.vision, group.minimums.movement],
+        ]),
+      );
+      expect(table).toEqual({
+        assembly: [8, 60, 50],
+        wiring: [1, 70, 50],
+        production: [4, 60, 60],
+        testing: [6, 70, 30],
+        repair: [2, 60, 60],
+        apprentice: [3, 60, 50],
+        intern: [1, 60, 50],
+        outdoor: [4, 60, 75],
+        grading: [2, 60, 30],
+        processing_blade: [1, 60, 50],
+        processing_bench: [1, 60, 60],
+      });
+    });
+
+    it.each([
+      ['hearing minimum', { a: { roles: ['R01'], minimums: { hearing: 30 } } }],
+      ['value above 100', { a: { roles: ['R01'], minimums: { vision: 101 } } }],
+      ['missing roles', { a: { minimums: {} } }],
+      ['non-object', []],
+      [
+        'role in two groups',
+        { a: { roles: ['R01'], minimums: {} }, b: { roles: ['R01'], minimums: {} } },
+      ],
+    ])('rejects physical minimums with %s', (_label, value) => {
+      expect(validateSettingValue('twinworks.physicalMinimums', value)).not.toBeNull();
+    });
+
+    it('validates the view difference limit and the facilitator switch', () => {
+      expect(validateSettingValue('lens.viewDifferenceLimit', 30)).toBeNull();
+      expect(validateSettingValue('lens.viewDifferenceLimit', 0)).not.toBeNull();
+      expect(validateSettingValue('access.facilitatorAsTeacher', true)).toBeNull();
+      expect(validateSettingValue('access.facilitatorAsTeacher', 'yes')).not.toBeNull();
     });
 
     it('rejects out-of-range, non-finite, wrong-type, and cross-invalid values', async () => {

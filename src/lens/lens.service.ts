@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
-import { normalizeUserRole } from '../access/access.constants';
+import { canSeeLensNumbers, normalizeUserRole } from '../access/access.constants';
 import { filterActiveActivitiesForVersion } from '../activities/active-activities.helper';
 import {
   INTELLIGENCE_KEYS,
@@ -22,7 +22,9 @@ import {
   isReCheckDue,
   type ScoringBand,
   type ScoringModel,
+  type ScoringSettings,
 } from '../scoring';
+import { buildLensViews, type LensView } from '../scoring/lens-views';
 import { SettingsService } from '../settings/settings.service';
 import { LENS_ASSESSMENT_CODE } from './lens.constants';
 
@@ -31,8 +33,8 @@ export interface LensDomainReportEntry {
   legacyKey: LegacyIntelligenceKey;
   domainCode: LensDomainCode;
   score: number | null;
-  clearCount12m: number;
-  lastEvidenceAt: string | null;
+  clearCount12m?: number;
+  lastEvidenceAt?: string | null;
   band: ScoringBand | null;
   bandLabel: string | null;
   guidance: string | null;
@@ -45,7 +47,7 @@ export interface LensReportResponse {
   assessmentCode: string;
   instrumentVersion: number | null;
   scoringModel: ScoringModel;
-  answeredCount: number;
+  answeredCount?: number;
   totalActiveStatements: number;
   isComplete: boolean;
   domains: LensDomainReportEntry[];
@@ -60,9 +62,27 @@ export interface LensResultEntry {
   guidance: string;
   top3: boolean;
   reCheckDue: boolean;
-  score?: number;
+  /** EVIDENCE_STEP: plain average of the views that have a band. */
+  score?: number | null;
   clearCount12m?: number;
   lastEvidenceAt?: string | null;
+  /** Each respondent's own score (EVIDENCE_STEP only). */
+  views?: LensView[];
+  /** True when two views are at least lens.viewDifferenceLimit apart. */
+  viewsDiffer?: boolean;
+}
+
+interface LensScoreEntry {
+  key: IntelligenceKey;
+  legacyKey: LegacyIntelligenceKey;
+  domainCode: LensDomainCode;
+  score: number | null;
+  band: ScoringBand;
+  clearCount12m: number;
+  lastEvidenceAt: string | null;
+  reCheckDue: boolean;
+  views?: LensView[];
+  viewsDiffer?: boolean;
 }
 
 export interface LensResultsResponse {
@@ -143,57 +163,36 @@ export class LensService {
       });
     }
 
-    const intelligence = await this.intelligenceRepository.findOne({
-      where: { personId },
-    });
-
     const isUrfAdmin = normalizeUserRole(options?.viewerRole) === 'URF_ADMIN';
-    const domains: LensDomainReportEntry[] = INTELLIGENCE_KEYS.map((key) => {
-      const legacyKey = toLegacyIntelligenceKey(key);
-      const attrKey = INTELLIGENCE_KEY_TO_ACTIVITY_ATTRIBUTE[key];
-      const domainCode = INTELLIGENCE_KEY_TO_LENS_DOMAIN[key];
-
+    const showNumbers = canSeeLensNumbers(options?.viewerRole);
+    const entries = await this.getScoreEntries(personId, scoringSettings, now);
+    const domains = entries.map((entry): LensDomainReportEntry => {
+      const { key, legacyKey, domainCode } = entry;
       if (scoringSettings.model === 'EVIDENCE_STEP') {
-        const metaEntry = intelligence?.meta?.[legacyKey];
-        const rawScore =
-          intelligence?.data?.[legacyKey] !== undefined
-            ? Number(intelligence.data[legacyKey])
-            : scoringSettings.start;
-        const clearCount12m = metaEntry?.clearCount12m ?? 0;
-        const lastEvidenceAt = metaEntry?.lastEvidenceAt ?? null;
-        const band = metaEntry?.band ?? getBand(rawScore, clearCount12m, scoringSettings);
-        const reCheckDue =
-          metaEntry?.reCheckDue ?? isReCheckDue(lastEvidenceAt, now, scoringSettings);
-        const bandInfo = BAND_METADATA[band];
-
-        // Spec 1.4 & 1.5: Under Research hides raw score from non-URF admins
-        const visibleScore = band === 'UNDER_RESEARCH' && !isUrfAdmin ? null : rawScore;
-
+        // Spec 1.4 & 1.5: Under Research never shows a number to non-admins
+        const hideScore = !showNumbers || (entry.band === 'UNDER_RESEARCH' && !isUrfAdmin);
         return {
           key,
           legacyKey,
           domainCode,
-          score: visibleScore,
-          clearCount12m,
-          lastEvidenceAt,
-          band,
-          bandLabel: bandInfo.label,
-          guidance: bandInfo.guidance,
-          reCheckDue,
+          score: hideScore ? null : entry.score,
+          ...(showNumbers
+            ? { clearCount12m: entry.clearCount12m, lastEvidenceAt: entry.lastEvidenceAt }
+            : {}),
+          band: entry.band,
+          bandLabel: BAND_METADATA[entry.band].label,
+          guidance: BAND_METADATA[entry.band].guidance,
+          reCheckDue: entry.reCheckDue,
         };
       }
 
-      // LEGACY_SUM mode
-      const legacyScore =
-        intelligence?.data?.[legacyKey] ?? intelligence?.data?.[attrKey] ?? scoringSettings.start;
-
+      // LEGACY_SUM mode has no bands
       return {
         key,
         legacyKey,
         domainCode,
-        score: Number(legacyScore),
-        clearCount12m: 0,
-        lastEvidenceAt: null,
+        score: showNumbers ? entry.score : null,
+        ...(showNumbers ? { clearCount12m: 0, lastEvidenceAt: null } : {}),
         band: null,
         bandLabel: null,
         guidance: null,
@@ -207,7 +206,7 @@ export class LensService {
       assessmentCode: assessment.code ?? LENS_ASSESSMENT_CODE,
       instrumentVersion: assessment.activeVersion,
       scoringModel: scoringSettings.model,
-      answeredCount,
+      ...(showNumbers ? { answeredCount } : {}),
       totalActiveStatements,
       isComplete,
       domains,
@@ -215,80 +214,111 @@ export class LensService {
   }
 
   /**
-   * E3: Read Lens results per intelligence: { band, top3, reCheckDue }.
-   * Numeric score is returned ONLY to URF_ADMIN; UNDER_RESEARCH rows never show a number to non-admins.
+   * Scores behind the results, report and living plan. EVIDENCE_STEP shows the average of the
+   * separate views; the stored running score that mixes every respondent is never shown.
+   */
+  private async getScoreEntries(
+    personId: string,
+    settings: ScoringSettings,
+    now: Date,
+  ): Promise<LensScoreEntry[]> {
+    const keysFor = (key: IntelligenceKey) => ({
+      key,
+      legacyKey: toLegacyIntelligenceKey(key),
+      domainCode: INTELLIGENCE_KEY_TO_LENS_DOMAIN[key],
+    });
+
+    if (settings.model === 'EVIDENCE_STEP') {
+      const responses = await this.responseRepository.find({
+        where: { personId },
+        relations: ['activity', 'visit'],
+      });
+      const limit = await this.settingsService.get('lens.viewDifferenceLimit');
+      const summaries = buildLensViews(responses, settings, limit, now);
+      return INTELLIGENCE_KEYS.map((key) => {
+        const { average, ...summary } = summaries[key];
+        return { ...keysFor(key), ...summary, score: average };
+      });
+    }
+
+    const intelligence = await this.intelligenceRepository.findOne({ where: { personId } });
+    return INTELLIGENCE_KEYS.map((key) => {
+      const keys = keysFor(key);
+      const meta = intelligence?.meta?.[keys.legacyKey];
+      const score = Number(
+        intelligence?.data?.[keys.legacyKey] ??
+          intelligence?.data?.[INTELLIGENCE_KEY_TO_ACTIVITY_ATTRIBUTE[key]] ??
+          settings.start,
+      );
+      const clearCount12m = meta?.clearCount12m ?? 0;
+      const lastEvidenceAt = meta?.lastEvidenceAt ?? null;
+      return {
+        ...keys,
+        score,
+        clearCount12m,
+        lastEvidenceAt,
+        band: meta?.band ?? getBand(score, clearCount12m, settings),
+        reCheckDue: meta?.reCheckDue ?? isReCheckDue(lastEvidenceAt, now, settings),
+      };
+    });
+  }
+
+  /**
+   * E3: Read Lens results per intelligence. URF_ADMIN and TEACHER get the number and the separate
+   * views; everyone else gets band and guidance only. Under Research shows no number to a teacher
+   * under EVIDENCE_STEP. LEGACY_SUM has no real bands, so its number always stays visible to them.
    */
   async getResults(
     personId: string,
     options?: { viewerRole?: string; now?: Date },
   ): Promise<LensResultsResponse> {
     const scoringSettings = await this.settingsService.getScoringSettings();
-    const now = options?.now ?? new Date();
     const isUrfAdmin = normalizeUserRole(options?.viewerRole) === 'URF_ADMIN';
-
-    const intelligence = await this.intelligenceRepository.findOne({
-      where: { personId },
-    });
-
-    const computed = INTELLIGENCE_KEYS.map((key, index) => {
-      const legacyKey = toLegacyIntelligenceKey(key);
-      const attrKey = INTELLIGENCE_KEY_TO_ACTIVITY_ATTRIBUTE[key];
-      const domainCode = INTELLIGENCE_KEY_TO_LENS_DOMAIN[key];
-      const metaEntry = intelligence?.meta?.[legacyKey];
-      const rawScore = Number(
-        intelligence?.data?.[legacyKey] ?? intelligence?.data?.[attrKey] ?? scoringSettings.start,
-      );
-      const clearCount12m = metaEntry?.clearCount12m ?? 0;
-      const lastEvidenceAt = metaEntry?.lastEvidenceAt ?? null;
-      const band: ScoringBand =
-        metaEntry?.band ?? getBand(rawScore, clearCount12m, scoringSettings);
-      const reCheckDue =
-        metaEntry?.reCheckDue ?? isReCheckDue(lastEvidenceAt, now, scoringSettings);
-      const bandInfo = BAND_METADATA[band];
-
-      return {
-        index,
-        key,
-        legacyKey,
-        domainCode,
-        rawScore,
-        clearCount12m,
-        lastEvidenceAt,
-        band,
-        bandLabel: bandInfo.label,
-        guidance: bandInfo.guidance,
-        reCheckDue,
-      };
-    });
+    const showNumbers = canSeeLensNumbers(options?.viewerRole);
+    const entries = await this.getScoreEntries(
+      personId,
+      scoringSettings,
+      options?.now ?? new Date(),
+    );
 
     // Rank non-UNDER_RESEARCH intelligences by descending score to flag top 3 strengths
     const top3Keys = new Set(
-      computed
+      entries
         .filter((entry) => entry.band !== 'UNDER_RESEARCH')
-        .sort((a, b) => b.rawScore - a.rawScore || a.index - b.index)
+        .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
         .slice(0, 3)
         .map((entry) => entry.key),
     );
 
-    const results: LensResultEntry[] = computed.map((entry) => {
+    const hidesNumber = (band: ScoringBand) =>
+      scoringSettings.model === 'EVIDENCE_STEP' && band === 'UNDER_RESEARCH' && !isUrfAdmin;
+
+    const results = entries.map((entry): LensResultEntry => {
       const base: LensResultEntry = {
         key: entry.key,
         legacyKey: entry.legacyKey,
         domainCode: entry.domainCode,
         band: entry.band,
-        bandLabel: entry.bandLabel,
-        guidance: entry.guidance,
+        bandLabel: BAND_METADATA[entry.band].label,
+        guidance: BAND_METADATA[entry.band].guidance,
         top3: top3Keys.has(entry.key),
         reCheckDue: entry.reCheckDue,
       };
-
-      if (isUrfAdmin) {
-        base.score = entry.rawScore;
-        base.clearCount12m = entry.clearCount12m;
-        base.lastEvidenceAt = entry.lastEvidenceAt;
+      if (!showNumbers) {
+        return base;
       }
-
-      return base;
+      return {
+        ...base,
+        score: hidesNumber(entry.band) ? null : entry.score,
+        clearCount12m: entry.clearCount12m,
+        lastEvidenceAt: entry.lastEvidenceAt,
+        ...(entry.views && {
+          views: entry.views.map((view) =>
+            hidesNumber(view.band) ? { ...view, score: null } : view,
+          ),
+          viewsDiffer: entry.viewsDiffer,
+        }),
+      };
     });
 
     return {

@@ -1,4 +1,11 @@
-export const USER_ROLES = ['URF_ADMIN', 'TEACHER', 'PARENT', 'STUDENT', 'EMPLOYER'] as const;
+export const USER_ROLES = [
+  'URF_ADMIN',
+  'TEACHER',
+  'FACILITATOR',
+  'PARENT',
+  'STUDENT',
+  'EMPLOYER',
+] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 export const PERMISSION_ACTIONS = [
@@ -36,7 +43,7 @@ const LEGACY_ROLE_MAP: Readonly<Record<string, UserRole>> = Object.freeze({
   URF_ADMIN: 'URF_ADMIN',
   ADMIN: 'URF_ADMIN',
   TEACHER: 'TEACHER',
-  FACILITATOR: 'TEACHER',
+  FACILITATOR: 'FACILITATOR',
   EDUCATOR: 'TEACHER',
   PARENT: 'PARENT',
   STUDENT: 'STUDENT',
@@ -56,6 +63,12 @@ export function normalizeUserRole(role: string | null | undefined): UserRole | n
   return LEGACY_ROLE_MAP[key] ?? null;
 }
 
+/** Roles that may see Lens numbers. Everyone else sees bands and guidance only. */
+export function canSeeLensNumbers(role: string | null | undefined): boolean {
+  const normalized = normalizeUserRole(role);
+  return normalized === 'URF_ADMIN' || normalized === 'TEACHER';
+}
+
 export interface RolePermissionSeedRow {
   role: UserRole;
   action: PermissionAction;
@@ -63,7 +76,7 @@ export interface RolePermissionSeedRow {
 }
 
 /**
- * Spec 4.2 permission matrix (5 roles x 11 actions = 55 rows).
+ * Spec 4.2 permission matrix (6 roles x 11 actions = 66 rows).
  */
 export const DEFAULT_ROLE_PERMISSIONS: ReadonlyArray<RolePermissionSeedRow> = Object.freeze([
   // URF_ADMIN
@@ -79,7 +92,7 @@ export const DEFAULT_ROLE_PERMISSIONS: ReadonlyArray<RolePermissionSeedRow> = Ob
   { role: 'URF_ADMIN', action: 'rehearsal.read', scope: 'ALL' },
   { role: 'URF_ADMIN', action: 'fairness.read', scope: 'ALL' },
 
-  // TEACHER (includes facilitator)
+  // TEACHER
   { role: 'TEACHER', action: 'lens.submit', scope: 'OWN_STUDENTS' },
   { role: 'TEACHER', action: 'session.observe', scope: 'OWN_STUDENTS' },
   { role: 'TEACHER', action: 'lens.read', scope: 'OWN_STUDENTS' },
@@ -92,10 +105,23 @@ export const DEFAULT_ROLE_PERMISSIONS: ReadonlyArray<RolePermissionSeedRow> = Ob
   { role: 'TEACHER', action: 'rehearsal.read', scope: 'OWN_STUDENTS' },
   { role: 'TEACHER', action: 'fairness.read', scope: 'NONE' },
 
+  // FACILITATOR: records answers and session notes only (setting access.facilitatorAsTeacher widens this)
+  { role: 'FACILITATOR', action: 'lens.submit', scope: 'OWN_STUDENTS' },
+  { role: 'FACILITATOR', action: 'session.observe', scope: 'OWN_STUDENTS' },
+  { role: 'FACILITATOR', action: 'lens.read', scope: 'NONE' },
+  { role: 'FACILITATOR', action: 'plan.read', scope: 'NONE' },
+  { role: 'FACILITATOR', action: 'score.history.read', scope: 'NONE' },
+  { role: 'FACILITATOR', action: 'override.request', scope: 'NONE' },
+  { role: 'FACILITATOR', action: 'override.apply.raise', scope: 'NONE' },
+  { role: 'FACILITATOR', action: 'override.apply.lower', scope: 'NONE' },
+  { role: 'FACILITATOR', action: 'settings.edit', scope: 'NONE' },
+  { role: 'FACILITATOR', action: 'rehearsal.read', scope: 'NONE' },
+  { role: 'FACILITATOR', action: 'fairness.read', scope: 'NONE' },
+
   // PARENT
   { role: 'PARENT', action: 'lens.submit', scope: 'OWN_CHILD' },
   { role: 'PARENT', action: 'session.observe', scope: 'NONE' },
-  { role: 'PARENT', action: 'lens.read', scope: 'NONE' },
+  { role: 'PARENT', action: 'lens.read', scope: 'OWN_CHILD' },
   { role: 'PARENT', action: 'plan.read', scope: 'OWN_CHILD' },
   { role: 'PARENT', action: 'score.history.read', scope: 'NONE' },
   { role: 'PARENT', action: 'override.request', scope: 'NONE' },
@@ -108,7 +134,7 @@ export const DEFAULT_ROLE_PERMISSIONS: ReadonlyArray<RolePermissionSeedRow> = Ob
   // STUDENT
   { role: 'STUDENT', action: 'lens.submit', scope: 'SELF' },
   { role: 'STUDENT', action: 'session.observe', scope: 'NONE' },
-  { role: 'STUDENT', action: 'lens.read', scope: 'NONE' },
+  { role: 'STUDENT', action: 'lens.read', scope: 'SELF' },
   { role: 'STUDENT', action: 'plan.read', scope: 'NONE' },
   { role: 'STUDENT', action: 'score.history.read', scope: 'NONE' },
   { role: 'STUDENT', action: 'override.request', scope: 'NONE' },
@@ -153,6 +179,7 @@ export const DEFAULT_LINK_TYPE_PERMISSIONS: ReadonlyArray<LinkTypePermissionSeed
     { linkType: 'TEACHER_STUDENT', action: 'rehearsal.read', active: true },
 
     { linkType: 'PARENT_CHILD', action: 'lens.submit', active: true },
+    { linkType: 'PARENT_CHILD', action: 'lens.read', active: true },
     { linkType: 'PARENT_CHILD', action: 'plan.read', active: true },
   ]);
 

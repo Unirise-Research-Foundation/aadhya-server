@@ -149,7 +149,7 @@ Role weight = demand / 100. Demands: keep TwinWorks_Seed.json `roles[].demand` e
 ### 3.2 Physical attributes
 Attributes: vision, mobility, hearing; 0-100; read from aadhya's default vision and physical assessments (CHECK the seed for exact attribute keys and scale; Glenn: vision under 30 = purpleVISION). Store per person like intelligences (same table with an `attributeType` column, or a sibling table; Saint's call).
 
-### 3.3 Physical minimums (draft; full per-role list in `src/data/seed/physical_minimums_draft.json`)
+### 3.3 Physical minimums (setting `twinworks.physicalMinimums`; defaults in `src/data/seed/physical_minimums_draft.json`)
 
 | group            | roles              | vision | mobility | hearing |
 |------------------|--------------------|--------|----------|---------|
@@ -159,13 +159,13 @@ Attributes: vision, mobility, hearing; 0-100; read from aadhya's default vision 
 | testing          | R14-R19            | 70 | 30 | - |
 | repair           | R20-R21            | 60 | 60 | - |
 | apprentice       | R22-R24            | 60 | 50 | - |
-| intern           | R25                | 50 | 30 | - |
+| intern           | R25                | 60 | 50 | - |
 | outdoor          | I01, I03, I05, I07 | 60 | 75 | - |  (Glenn's own example)
 | grading          | I02, I06           | 60 | 30 | - |
 | processing_blade | I04                | 60 | 50 | - |
-| processing_bench | I08                | 50 | 30 | - |
+| processing_bench | I08                | 60 | 60 | - |
 
-"-" = attribute not needed for the role (omit, per Glenn). Hearing: no minimum anywhere; workplace action "visual or vibrating alarm" when hearing < 30 (open point for URF).
+"-" = attribute not needed for the role (omit, per Glenn). Hearing: no minimum anywhere; workplace action "visual or vibrating alarm needed" when hearing < 30. Wiring and grading: "colour vision check needed".
 
 ### 3.4 Supports: physical helps (added to the 7 existing supports; intelligence helps unchanged)
 
@@ -188,14 +188,14 @@ Attributes: vision, mobility, hearing; 0-100; read from aadhya's default vision 
     physicalReading = "OK" if all left == 0
                       else "WORKPLACE_CHANGE_NEEDED" (+ list supports not chosen that help attr)
 
-Rehearsal sheet adds `physical: [{attr, min, value, gap, closed, left}]` and `physicalReading`. The intelligence `match` and its reading are NOT changed by the physical check. If left > 0 after all supports, the sheet reading shows "Not yet: workplace change needed" — role stays listed.
+Rehearsal sheet adds `physical: [{attr, min, value, gap, closed, left}]` and `physicalReading`. The intelligence `match` and its reading are NOT changed by the physical check. If left > 0 after all supports, the sheet reading shows "workplace change needed" — role stays listed.
 
 Golden: P-02 (made-up vision 25, mobility 70) as R01 with tactile+audio -> vision gap 35, closed 35, left 0; match 88 (no supports 76). P-06 (made-up vision 80, mobility 30) as I01 with seating+buddy -> mobility gap 45, closed 35, left 10 -> WORKPLACE_CHANGE_NEEDED.
 
 ## 4. Access (first release)
 
 ### 4.1 User roles
-URF_ADMIN, TEACHER (incl. facilitator), PARENT, STUDENT, EMPLOYER (Talent Bridge read API). (School Administrator from the old seed: open point; default = not a separate role.)
+URF_ADMIN, TEACHER, FACILITATOR (submits Lens sheets and session observations for own students, nothing else; setting `access.facilitatorAsTeacher` widens this to TEACHER), PARENT, STUDENT, EMPLOYER (Talent Bridge read API). (School Administrator from the old seed: open point; default = not a separate role.)
 
 ### 4.2 Permission matrix
 
@@ -203,7 +203,7 @@ URF_ADMIN, TEACHER (incl. facilitator), PARENT, STUDENT, EMPLOYER (Talent Bridge
 |-----------------------------------------|-----------|--------------|-----------|---------|----------|
 | submit Lens sheet                       | all       | own students | own child | self    | no |
 | submit session observation              | all       | own students | no        | no      | no |
-| read Lens results                       | all       | own students | no        | no*     | no |
+| read Lens results                       | all       | own students (number + band) | own child (band only) | self (band only) | no |
 | read living plan                        | all       | own students | own child | no*     | no |
 | read score history / events / raw score | all       | no           | no        | no      | no |
 | create override REQUEST                 | yes       | own students | no        | no      | no |
@@ -218,6 +218,7 @@ URF_ADMIN, TEACHER (incl. facilitator), PARENT, STUDENT, EMPLOYER (Talent Bridge
 
 ### 4.3 Override workflow + audit fields
 OverrideRequest: id, personId, intelligence, currentValue, requestedValue, reason (required), requestedBy, requestedAt, status (PENDING|APPLIED|CONFIRM_NEEDED|REJECTED), appliedBy, appliedAt, confirmedBy, confirmedAt, rejectedBy, rejectedReason.
+The admin types their own password again on every apply and confirm.
 Rule: requestedValue > currentValue -> one URF_ADMIN applies. requestedValue < currentValue -> APPLY sets CONFIRM_NEEDED; a different URF_ADMIN confirms; only then the OVERRIDE event is written. Talent Bridge/employers see an override only after APPLIED (and confirmed for lowering).
 
 ### 4.4 Stubs (until Project O exists)
@@ -227,7 +228,7 @@ Rule: requestedValue > currentValue -> one URF_ADMIN applies. requestedValue < c
 - Guard: env flag `ALLOW_STUBS_FOR_REAL_DATA=false`; with stubs active, only sample students (P-01..P-12 / sample flag) may be written. Confirm with Glenn.
 
 ### 4.5 Later (after 5 Mar, last priority): relationship table
-Link type -> permissions (admin-editable): TEACHER_STUDENT -> read Lens + plan, observe, request override. PARENT_CHILD -> read plan, submit parent Lens sheet. STUDENT_STUDENT -> nothing.
+Link type -> permissions (admin-editable): TEACHER_STUDENT -> read Lens + plan, observe, request override. PARENT_CHILD -> read plan and Lens bands, submit parent Lens sheet. STUDENT_STUDENT -> nothing.
 
 ## 5. Proposed data changes (Saint to confirm; reuse existing tables)
 - activities: already holds options + points JSON. Add `intelligence` (spa..nat), `assessmentKind` (INTELLIGENCE|VISION|PHYSICAL), optional `roleWeights` JSON for session roles.

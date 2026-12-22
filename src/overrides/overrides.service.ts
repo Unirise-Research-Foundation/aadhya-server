@@ -17,6 +17,7 @@ import { OverrideRequest } from '../entities/override-request.entity';
 import { Person } from '../entities/person.entity';
 import { Response } from '../entities/response.entity';
 import { clamp, type ScoringSettings } from '../scoring';
+import { buildLensViews } from '../scoring/lens-views';
 import { ScoringRecomputeService } from '../scoring/scoring-recompute.service';
 import { SettingsService } from '../settings/settings.service';
 import type {
@@ -59,6 +60,8 @@ export class OverridesService {
       );
     }
 
+    const viewDifferenceLimit = await this.settingsService.get('lens.viewDifferenceLimit');
+
     return this.dataSource.transaction(async (manager) => {
       const personRepo = manager.getRepository(Person);
       const intelligenceRepo = manager.getRepository(Intelligence);
@@ -73,7 +76,16 @@ export class OverridesService {
         where: { personId: dto.personId },
       });
       const legacyKey = toLegacyIntelligenceKey(intelligenceKey);
-      const currentValue = Number(intelligence?.data?.[legacyKey] ?? settings.start);
+      let currentValue = Number(intelligence?.data?.[legacyKey] ?? settings.start);
+      if (settings.model === 'EVIDENCE_STEP') {
+        // Raise or lower is judged against the average people see, not the stored running score
+        const responses = await manager.getRepository(Response).find({
+          where: { personId: dto.personId },
+          relations: ['activity', 'visit'],
+        });
+        const shown = buildLensViews(responses, settings, viewDifferenceLimit, now);
+        currentValue = shown[intelligenceKey].average ?? currentValue;
+      }
 
       if (dto.requestedValue === currentValue) {
         throw new BadRequestException('requestedValue must differ from currentValue');

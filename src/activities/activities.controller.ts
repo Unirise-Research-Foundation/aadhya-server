@@ -1,5 +1,6 @@
 import {
   Controller,
+  ForbiddenException,
   Get,
   Post,
   Query,
@@ -19,6 +20,7 @@ import { UpdateActivityDto } from './dto/update-activity.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { PermissionsGuard } from '../access/permissions.guard';
+import { SettingsService } from '../settings/settings.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 
 @Controller({
@@ -26,7 +28,16 @@ import { RequirePermission } from '../access/require-permission.decorator';
   version: '1',
 })
 export class ActivitiesController {
-  constructor(private readonly activitiesService: ActivitiesService) {}
+  constructor(
+    private readonly activitiesService: ActivitiesService,
+    private readonly settingsService: SettingsService,
+  ) {}
+
+  private async assertMaySeeRawScores(user: any): Promise<void> {
+    if (await this.settingsService.hidesRawScoresFrom(user?.role)) {
+      throw new ForbiddenException('Scores are not shown here; read the bands from lens results');
+    }
+  }
 
   @Get()
   @Version('1')
@@ -44,7 +55,11 @@ export class ActivitiesController {
   @Version('1')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
   @RequirePermission('score.history.read', { allowSelf: true, personIdSource: 'params' })
-  async getIntelligences(@Param('personId', new ParseUUIDPipe()) personId: string) {
+  async getIntelligences(
+    @Param('personId', new ParseUUIDPipe()) personId: string,
+    @CurrentUser() user: any,
+  ) {
+    await this.assertMaySeeRawScores(user);
     return this.activitiesService.getIntelligences(personId);
   }
 
@@ -52,6 +67,7 @@ export class ActivitiesController {
   @Version('1')
   @UseGuards(JwtAuthGuard)
   async getMyIntelligences(@CurrentUser() user: any) {
+    await this.assertMaySeeRawScores(user);
     return this.activitiesService.getIntelligences(user.id);
   }
 
@@ -59,7 +75,11 @@ export class ActivitiesController {
   @Version('1')
   @UseGuards(JwtAuthGuard, PermissionsGuard)
   @RequirePermission('score.history.read', { allowSelf: true, personIdSource: 'params' })
-  async getPhysical(@Param('personId', new ParseUUIDPipe()) personId: string) {
+  async getPhysical(
+    @Param('personId', new ParseUUIDPipe()) personId: string,
+    @CurrentUser() user: any,
+  ) {
+    await this.assertMaySeeRawScores(user);
     return this.activitiesService.getPhysical(personId);
   }
 
@@ -67,6 +87,7 @@ export class ActivitiesController {
   @Version('1')
   @UseGuards(JwtAuthGuard)
   async getMyPhysical(@CurrentUser() user: any) {
+    await this.assertMaySeeRawScores(user);
     return this.activitiesService.getPhysical(user.id);
   }
 

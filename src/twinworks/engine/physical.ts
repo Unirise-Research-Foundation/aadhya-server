@@ -14,11 +14,11 @@ import type {
   WorkplaceAction,
 } from './types';
 
-export const WORKPLACE_CHANGE_READING_TEXT = 'Not yet: workplace change needed';
+export const WORKPLACE_CHANGE_READING_TEXT = 'workplace change needed';
 export const HEARING_ALARM_THRESHOLD = 30;
-export const HEARING_ALARM_ACTION = 'visual or vibrating alarm';
+export const HEARING_ALARM_ACTION = 'visual or vibrating alarm needed';
 export const HEARING_ALARM_REASON = 'Safety alarms: hearing score is below 30 (0-100 scale)';
-export const COLOUR_VISION_CHECK_TEXT = 'colour vision check needed before placement';
+export const COLOUR_VISION_CHECK_TEXT = 'colour vision check needed';
 export const COLOUR_VISION_CHECK_REASON =
   'Role requires colour discrimination and no colour-vision attribute is recorded in aadhya';
 
@@ -99,7 +99,7 @@ export function normalizePhysicalMap(
  * - gap = max(0, min - value), closed = min(gap, sum(physicalHelps[s][attr])), left = gap - closed.
  * - physicalReading: UNDER_RESEARCH when any line is UNDER_RESEARCH; else WORKPLACE_CHANGE_NEEDED
  *   when any line has left > 0 (with list of not-chosen supports that help); else OK.
- * - hearing < 30 adds draft open-point action "visual or vibrating alarm".
+ * - hearing < 30 adds draft open-point action "visual or vibrating alarm needed".
  */
 export interface EvaluatePhysicalCheckOptions {
   colourVisionCheck?: boolean;

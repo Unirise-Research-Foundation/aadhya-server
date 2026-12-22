@@ -2,41 +2,12 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { normalizeUserRole } from '../access/access.constants';
-import {
-  INTELLIGENCE_KEYS,
-  INTELLIGENCE_KEY_TO_ACTIVITY_ATTRIBUTE,
-  INTELLIGENCE_KEY_TO_LENS_DOMAIN,
-  toLegacyIntelligenceKey,
-  type IntelligenceKey,
-  type LegacyIntelligenceKey,
-  type LensDomainCode,
-} from '../constants/intelligence.constants';
+import type { IntelligenceKey, LensDomainCode } from '../constants/intelligence.constants';
 import { PHYSICAL_ATTRIBUTES, type PhysicalAttributeKey } from '../constants/physical.constants';
-import { Intelligence } from '../entities/intelligence.entity';
 import { Person } from '../entities/person.entity';
 import { Physical } from '../entities/physical.entity';
-import {
-  BAND_METADATA,
-  getBand,
-  isReCheckDue,
-  type ScoringBand,
-  type ScoringModel,
-} from '../scoring';
-import { SettingsService } from '../settings/settings.service';
-
-export interface LivingPlanIntelligenceEntry {
-  key: IntelligenceKey;
-  legacyKey: LegacyIntelligenceKey;
-  domainCode: LensDomainCode;
-  band: ScoringBand;
-  bandLabel: string;
-  guidance: string;
-  top3: boolean;
-  reCheckDue: boolean;
-  score?: number;
-  clearCount12m?: number;
-  lastEvidenceAt?: string | null;
-}
+import { LensService, type LensResultEntry } from '../lens/lens.service';
+import type { ScoringBand, ScoringModel } from '../scoring';
 
 export interface LivingPlanPhysicalEntry {
   attribute: PhysicalAttributeKey;
@@ -49,7 +20,7 @@ export interface LivingPlanResponse {
   personName: string;
   readOnly: true;
   scoringModel: ScoringModel;
-  intelligences: LivingPlanIntelligenceEntry[];
+  intelligences: LensResultEntry[];
   topStrengths: Array<{
     key: IntelligenceKey;
     domainCode: LensDomainCode;
@@ -66,11 +37,9 @@ export class PlanService {
   constructor(
     @InjectRepository(Person)
     private readonly personRepository: Repository<Person>,
-    @InjectRepository(Intelligence)
-    private readonly intelligenceRepository: Repository<Intelligence>,
     @InjectRepository(Physical)
     private readonly physicalRepository: Repository<Physical>,
-    private readonly settingsService: SettingsService,
+    private readonly lensService: LensService,
   ) {}
 
   async getLivingPlan(
@@ -84,76 +53,11 @@ export class PlanService {
       throw new NotFoundException(`Person with ID ${personId} not found`);
     }
 
-    const scoringSettings = await this.settingsService.getScoringSettings();
-    const now = options?.now ?? new Date();
-    const normalizedRole = normalizeUserRole(options?.viewerRole);
-    const isUrfAdmin = normalizedRole === 'URF_ADMIN';
-
-    const [intelligence, physical] = await Promise.all([
-      this.intelligenceRepository.findOne({ where: { personId } }),
+    const isUrfAdmin = normalizeUserRole(options?.viewerRole) === 'URF_ADMIN';
+    const [{ scoringModel, results: intelligences }, physical] = await Promise.all([
+      this.lensService.getResults(personId, options),
       this.physicalRepository.findOne({ where: { personId } }),
     ]);
-
-    const computed = INTELLIGENCE_KEYS.map((key, index) => {
-      const legacyKey = toLegacyIntelligenceKey(key);
-      const attrKey = INTELLIGENCE_KEY_TO_ACTIVITY_ATTRIBUTE[key];
-      const domainCode = INTELLIGENCE_KEY_TO_LENS_DOMAIN[key];
-      const metaEntry = intelligence?.meta?.[legacyKey];
-      const rawScore = Number(
-        intelligence?.data?.[legacyKey] ?? intelligence?.data?.[attrKey] ?? scoringSettings.start,
-      );
-      const clearCount12m = metaEntry?.clearCount12m ?? 0;
-      const lastEvidenceAt = metaEntry?.lastEvidenceAt ?? null;
-      const band: ScoringBand =
-        metaEntry?.band ?? getBand(rawScore, clearCount12m, scoringSettings);
-      const reCheckDue =
-        metaEntry?.reCheckDue ?? isReCheckDue(lastEvidenceAt, now, scoringSettings);
-      const bandInfo = BAND_METADATA[band];
-
-      return {
-        index,
-        key,
-        legacyKey,
-        domainCode,
-        rawScore,
-        clearCount12m,
-        lastEvidenceAt,
-        band,
-        bandLabel: bandInfo.label,
-        guidance: bandInfo.guidance,
-        reCheckDue,
-      };
-    });
-
-    const top3Keys = new Set(
-      computed
-        .filter((entry) => entry.band !== 'UNDER_RESEARCH')
-        .sort((a, b) => b.rawScore - a.rawScore || a.index - b.index)
-        .slice(0, 3)
-        .map((entry) => entry.key),
-    );
-
-    const intelligences: LivingPlanIntelligenceEntry[] = computed.map((entry) => {
-      const item: LivingPlanIntelligenceEntry = {
-        key: entry.key,
-        legacyKey: entry.legacyKey,
-        domainCode: entry.domainCode,
-        band: entry.band,
-        bandLabel: entry.bandLabel,
-        guidance: entry.guidance,
-        top3: top3Keys.has(entry.key),
-        reCheckDue: entry.reCheckDue,
-      };
-
-      // Only URF_ADMIN sees numeric scores; PARENT and other non-admins receive bands and guidance only
-      if (isUrfAdmin) {
-        item.score = entry.rawScore;
-        item.clearCount12m = entry.clearCount12m;
-        item.lastEvidenceAt = entry.lastEvidenceAt;
-      }
-
-      return item;
-    });
 
     const topStrengths = intelligences
       .filter((i) => i.top3)
@@ -184,7 +88,7 @@ export class PlanService {
       personId: person.id,
       personName: person.name,
       readOnly: true,
-      scoringModel: scoringSettings.model,
+      scoringModel,
       intelligences,
       topStrengths,
       reCheckNeeded,

@@ -38,6 +38,15 @@ import * as path from 'path';
 
 export const VISIT_INACTIVITY_CLOSE_MS = 24 * 60 * 60 * 1000;
 
+const SCORE_FIELDS = [
+  'previousScore',
+  'newScore',
+  'scoreChange',
+  'target',
+  'strength',
+  'setValue',
+] as const;
+
 export interface SubmitAnswerOptions {
   respondentRole?: RespondentRole | null;
   observerId?: string | null;
@@ -274,9 +283,28 @@ export class ResponsesService {
     });
   }
 
-  async getPersonStats(personId: string): Promise<{
+  /** Remove score fields from response rows for viewers who may see bands only. */
+  async forViewer(rows: Response[], viewerRole?: string): Promise<Partial<Response>[]> {
+    if (!(await this.settingsService.hidesRawScoresFrom(viewerRole))) {
+      return rows;
+    }
+    return rows
+      .filter((row) => row.kind !== 'OVERRIDE')
+      .map((row) => {
+        const visible: Partial<Response> = { ...row };
+        for (const field of SCORE_FIELDS) {
+          delete visible[field];
+        }
+        return visible;
+      });
+  }
+
+  async getPersonStats(
+    personId: string,
+    viewerRole?: string,
+  ): Promise<{
     totalResponses: number;
-    totalScoreGained: number;
+    totalScoreGained?: number;
     averageTimeSpent: number;
   }> {
     const responses = await this.responseRepository.find({
@@ -290,7 +318,7 @@ export class ResponsesService {
 
     return {
       totalResponses,
-      totalScoreGained,
+      ...((await this.settingsService.hidesRawScoresFrom(viewerRole)) ? {} : { totalScoreGained }),
       averageTimeSpent,
     };
   }

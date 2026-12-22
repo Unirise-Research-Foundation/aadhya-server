@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { normalizeUserRole } from '../access/access.constants';
 import { Setting } from '../entities/setting.entity';
 import type { ScoringSettings } from '../scoring';
 import {
@@ -82,6 +83,14 @@ export class SettingsService {
       bands: all['scoring.bands'],
       respondentWeight: all['scoring.respondentWeight'],
     };
+  }
+
+  /** Under EVIDENCE_STEP only URF_ADMIN sees raw scores; LEGACY_SUM keeps its old behaviour. */
+  async hidesRawScoresFrom(role: string | null | undefined): Promise<boolean> {
+    return (
+      normalizeUserRole(role) !== 'URF_ADMIN' &&
+      (await this.get('scoring.model')) === 'EVIDENCE_STEP'
+    );
   }
 
   async set<K extends SettingsKey>(

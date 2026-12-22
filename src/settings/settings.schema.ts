@@ -8,6 +8,13 @@ import {
   type RespondentWeights,
   type ScoringModel,
 } from '../scoring';
+import * as physicalMinimumsSeed from '../data/seed/physical_minimums_draft.json';
+
+/** Lowest vision and movement scores per group of TwinWorks roles. Hearing has no minimum. */
+export type PhysicalMinimumGroups = Record<
+  string,
+  { roles: string[]; minimums: { vision?: number; movement?: number } }
+>;
 
 export interface SettingsValueMap {
   'scoring.model': ScoringModel;
@@ -25,6 +32,9 @@ export interface SettingsValueMap {
   'scoring.bands': BandThresholds;
   'scoring.respondentWeight': RespondentWeights;
   'lens.requireAll64': boolean;
+  'lens.viewDifferenceLimit': number;
+  'access.facilitatorAsTeacher': boolean;
+  'twinworks.physicalMinimums': PhysicalMinimumGroups;
 }
 
 export type SettingsKey = keyof SettingsValueMap;
@@ -45,6 +55,9 @@ export const DEFAULT_SETTINGS_VALUES: Readonly<SettingsValueMap> = Object.freeze
   'scoring.bands': Object.freeze({ ...DEFAULT_SCORING_SETTINGS.bands }),
   'scoring.respondentWeight': Object.freeze({ ...DEFAULT_SCORING_SETTINGS.respondentWeight }),
   'lens.requireAll64': DEFAULT_LENS_REQUIRE_ALL_64,
+  'lens.viewDifferenceLimit': 30,
+  'access.facilitatorAsTeacher': false,
+  'twinworks.physicalMinimums': physicalMinimumsSeed.groups,
 });
 
 export const SETTINGS_KEYS = Object.keys(DEFAULT_SETTINGS_VALUES) as SettingsKey[];
@@ -193,12 +206,59 @@ export function validateSettingValue(key: string, value: unknown): string | null
         return 'lens.requireAll64 must be a boolean';
       }
       return null;
+
+    case 'lens.viewDifferenceLimit':
+      if (!isFiniteNumber(value) || value <= 0 || value > 100) {
+        return 'lens.viewDifferenceLimit must be a finite number in (0, 100]';
+      }
+      return null;
+
+    case 'access.facilitatorAsTeacher':
+      if (typeof value !== 'boolean') {
+        return 'access.facilitatorAsTeacher must be a boolean';
+      }
+      return null;
+
+    case 'twinworks.physicalMinimums':
+      return validatePhysicalMinimums(value);
   }
 }
 
-export function cloneSettingValue<T>(value: T): T {
-  if (value !== null && typeof value === 'object') {
-    return { ...(value as Record<string, unknown>) } as T;
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function validatePhysicalMinimums(value: unknown): string | null {
+  const key = 'twinworks.physicalMinimums';
+  if (!isPlainObject(value)) {
+    return `${key} must be an object of role groups`;
   }
-  return value;
+  const seenRoles = new Set<string>();
+  for (const [name, group] of Object.entries(value)) {
+    if (!isPlainObject(group) || !Array.isArray(group.roles) || !isPlainObject(group.minimums)) {
+      return `${key}.${name} must have a roles list and a minimums object`;
+    }
+    for (const roleId of group.roles) {
+      if (typeof roleId !== 'string' || !roleId.trim()) {
+        return `${key}.${name}.roles must contain role IDs`;
+      }
+      if (seenRoles.has(roleId)) {
+        return `${key} lists role ${roleId} more than once`;
+      }
+      seenRoles.add(roleId);
+    }
+    for (const [attribute, minimum] of Object.entries(group.minimums)) {
+      if (attribute !== 'vision' && attribute !== 'movement') {
+        return `${key}.${name}.minimums may only set vision and movement`;
+      }
+      if (!isFiniteNumber(minimum) || minimum < 0 || minimum > 100) {
+        return `${key}.${name}.minimums.${attribute} must be a finite number between 0 and 100`;
+      }
+    }
+  }
+  return null;
+}
+
+export function cloneSettingValue<T>(value: T): T {
+  return structuredClone(value);
 }

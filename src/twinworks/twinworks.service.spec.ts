@@ -21,6 +21,7 @@ import { ConsentService } from '../project-o/consent.service';
 import { IdentityService } from '../project-o/identity.service';
 import { ProjectOStubGuardService } from '../project-o/project-o-guard.service';
 import { RehearseDto } from './dto/rehearse.dto';
+import { DEFAULT_SETTINGS_VALUES } from '../settings/settings.schema';
 import { TwinWorksController } from './twinworks.controller';
 import { validateTwinWorksSeedData } from './twinworks-seed.service';
 import { TwinWorksService } from './twinworks.service';
@@ -133,6 +134,7 @@ function createServiceHarness() {
   };
 
   const guard = new ProjectOStubGuardService(new IdentityService(), new ConsentService());
+  const physicalMinimums = structuredClone(DEFAULT_SETTINGS_VALUES['twinworks.physicalMinimums']);
   const service = new TwinWorksService(
     roleRepo as any,
     supportRepo as any,
@@ -140,9 +142,10 @@ function createServiceHarness() {
     intelligenceRepo as any,
     physicalRepo as any,
     guard,
+    { get: jest.fn(async () => physicalMinimums) } as any,
   );
 
-  return { service, roles, supports, people, intelligences, physicals };
+  return { service, physicalMinimums, roles, supports, people, intelligences, physicals };
 }
 
 describe('TwinWorksService, DTO, and Controller (D1, D2, D3)', () => {
@@ -227,7 +230,7 @@ describe('TwinWorksService, DTO, and Controller (D1, D2, D3)', () => {
       });
 
       expect(res.physicalReading).toBe('WORKPLACE_CHANGE_NEEDED');
-      expect(res.readingText).toBe('Not yet: workplace change needed');
+      expect(res.readingText).toBe('workplace change needed');
       expect(res.draft).toBe(true);
       expect(res.physical.find((p) => p.attr === 'movement')).toMatchObject({
         attr: 'movement',
@@ -237,6 +240,17 @@ describe('TwinWorksService, DTO, and Controller (D1, D2, D3)', () => {
         closed: 35,
         left: 10,
       });
+    });
+
+    it('uses the minimums in the setting, not the copy on the role row', async () => {
+      const { service, physicalMinimums } = createServiceHarness();
+      const request = { personId: P06_UUID, roleId: 'I01', supports: [] };
+      expect((await service.rehearse(request)).physicalReading).toBe('WORKPLACE_CHANGE_NEEDED');
+
+      physicalMinimums.outdoor.minimums = { movement: 20 };
+      expect((await service.rehearse(request)).physicalReading).toBe('OK');
+      const listed = (await service.listRoles()).find((role) => role.id === 'I01');
+      expect(listed?.physicalMinimums).toEqual({ movement: 20 });
     });
 
     it('blocks non-sample real students with 403 while stubs are active and allows when ALLOW_STUBS_FOR_REAL_DATA=true', async () => {

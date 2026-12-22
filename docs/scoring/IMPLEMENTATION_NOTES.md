@@ -30,7 +30,7 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 4. `supports` (`1768500605000`):
    - `id` (varchar 64, PK), `label`, `what` (text), `helps` (jsonb), `physicalHelps` (jsonb), `source`, `createdAt`, `updatedAt`.
 5. `role_permissions` (`1768500607000`):
-   - `id` (uuid, PK), `role` (varchar 32), `action` (varchar 64), `scope` (varchar 32), `createdAt`, `updatedAt`. Unique on `(role, action)`. Seeded idempotently with 55 rows.
+   - `id` (uuid, PK), `role` (varchar 32), `action` (varchar 64), `scope` (varchar 32), `createdAt`, `updatedAt`. Unique on `(role, action)`. Seeded idempotently with 66 rows (`FACILITATOR` rows added by `1768500612000`).
 6. `link_type_permissions` (`1768500607000`):
    - `id` (uuid, PK), `linkType` (varchar 64), `action` (varchar 64), `active` (boolean), `createdAt`, `updatedAt`. Unique on `(linkType, action)`. Seeded idempotently with active rows for `TEACHER_STUDENT` and `PARENT_CHILD`.
 7. `override_requests` (`1768500608000`):
@@ -51,18 +51,18 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 ### Lens
 
 - `GET /lens/questions`: Returns active Lens statements for the current `activeVersion`. Authenticated users.
-- `GET /lens/:personId/report`: Returns full Lens report. Requires `lens.read` (`URF_ADMIN` all, `TEACHER` own students). Enforces all-64 completion (`422`) when `scoring.model = LEGACY_SUM` and `lens.requireAll64 = true`.
-- `GET /lens/:personId/results`: Returns per-intelligence `{ band, bandLabel, guidance, top3, reCheckDue }`. Requires `lens.read`. Numeric `score` is included for `URF_ADMIN` only. `UNDER_RESEARCH` rows never expose a number to non-admins.
+- `GET /lens/:personId/report`: Returns full Lens report. Requires `lens.read` (`URF_ADMIN` all, `TEACHER` own students, `PARENT` own child, `STUDENT` self). `PARENT` and `STUDENT` get no numbers or answer counts. Enforces all-64 completion (`422`) when `scoring.model = LEGACY_SUM` and `lens.requireAll64 = true`.
+- `GET /lens/:personId/results`: Returns per-intelligence `{ band, bandLabel, guidance, top3, reCheckDue }`. Requires `lens.read`. `URF_ADMIN` and `TEACHER` also get `score`, `views` and `viewsDiffer` (see section 6a). `PARENT` and `STUDENT` get the band only. Under `EVIDENCE_STEP`, `UNDER_RESEARCH` rows never expose a number to non-admins.
 
 ### Living Plan
 
-- `GET /plan/:personId`: Read-only living plan. Requires `plan.read` (`URF_ADMIN` all, `TEACHER` own students, `PARENT` own child). `PARENT` and non-admins receive bands and guidance only with zero numeric scores.
+- `GET /plan/:personId`: Read-only living plan. Requires `plan.read` (`URF_ADMIN` all, `TEACHER` own students, `PARENT` own child). Intelligence rows are the same as in `/lens/:personId/results`, so `PARENT` gets no numbers. Physical values stay `URF_ADMIN` only.
 
 ### Responses
 
-- `POST /responses/submit-answer`: Submits an answer. Requires `lens.submit` (`URF_ADMIN` all, `TEACHER` own students, `PARENT` own child, `STUDENT` self only). Server derives `observerId` (`user.id`; admin delegation audited) and `respondentRole` (`STUDENT`, `TEACHER`, `PARENT`). Only `URF_ADMIN` and `TEACHER` may set `profileHidden`.
+- `POST /responses/submit-answer`: Submits an answer. Requires `lens.submit` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `PARENT` own child, `STUDENT` self only). `FACILITATOR` only ever gets an acknowledgement. Server derives `observerId` (`user.id`; admin delegation audited) and `respondentRole` (`STUDENT`, `TEACHER`, `PARENT`). Only `URF_ADMIN`, `TEACHER` and `FACILITATOR` may set `profileHidden`.
 - `GET /responses`, `GET /responses/person/:personId`, `GET /responses/person/:personId/stats`: Require `score.history.read` (`URF_ADMIN`) or self (`personId === user.id`).
-- `GET /responses/my-responses`, `GET /responses/my-stats`: Scoped to authenticated user id.
+- `GET /responses/my-responses`, `GET /responses/my-stats`: Scoped to authenticated user id. Under `EVIDENCE_STEP`, non-admins get their own rows without score fields.
 - `POST /responses`, `GET /responses/:id`, `GET /responses/activity/:activityId`: `URF_ADMIN` only.
 
 ### Scoring and Settings
@@ -78,15 +78,15 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 
 ### TwinWorks
 
-- `GET /twinworks/roles`, `GET /twinworks/supports`: Lists seeded roles and supports. Authenticated users.
+- `GET /twinworks/roles`, `GET /twinworks/supports`: Lists seeded roles and supports. Role minimums come from the setting `twinworks.physicalMinimums`, not from the seeded `roles.physicalMinimums` column. Authenticated users.
 - `POST /twinworks/rehearse` and `GET /twinworks/:personId/rehearsal`: Runs placement rehearsal and physical minimums check. Requires `rehearsal.read` (`URF_ADMIN` all, `TEACHER` own students, `EMPLOYER` only when `ConsentService.check(..., SHOWING_TO_EMPLOYERS)` allows). Uses confirmed score values only.
 
 ### Overrides
 
 - `POST /overrides`: Creates a `PENDING` override request (reason required). Requires `override.request` (`URF_ADMIN` all, `TEACHER` own students). Never changes scores directly.
 - `GET /overrides/person/:personId`: Lists override requests for a student. Requires `override.request`.
-- `POST /overrides/:id/apply`: `URF_ADMIN` only. Raises immediately move to `APPLIED`, write a `responses` row with `kind = OVERRIDE` and `setValue`, and recompute. Lowers move to `CONFIRM_NEEDED` without touching scores. Double-apply returns `409`.
-- `POST /overrides/:id/confirm`: `URF_ADMIN` only (`override.apply.lower`). Must be a different `URF_ADMIN` than `appliedBy` (same admin returns `403`). Writes the `OVERRIDE` row, recomputes, and sets `APPLIED`. Double-confirm returns `409`.
+- `POST /overrides/:id/apply`: `URF_ADMIN` only. Body `{ password }`: the admin's own password, wrong password returns `403`. Raises immediately move to `APPLIED`, write a `responses` row with `kind = OVERRIDE` and `setValue`, and recompute. Lowers move to `CONFIRM_NEEDED` without touching scores. Double-apply returns `409`.
+- `POST /overrides/:id/confirm`: `URF_ADMIN` only (`override.apply.lower`). Needs `{ password }` like `apply`. Must be a different `URF_ADMIN` than `appliedBy` (same admin returns `403`). Writes the `OVERRIDE` row, recomputes, and sets `APPLIED`. Double-confirm returns `409`.
 - `POST /overrides/:id/reject`: `URF_ADMIN` only. Rejects `PENDING` or `CONFIRM_NEEDED` requests without changing scores.
 
 ### Access Links and Permissions
@@ -98,51 +98,54 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 
 - `GET /persons`, `POST /persons`, `PUT /persons/:personId`, `DELETE /persons/:personId`: `URF_ADMIN` only (`settings.edit`).
 - `GET /persons/:personId`: Requires `plan.read` or self.
-- `GET /activities/intelligences/:personId`, `GET /activities/physical/:personId`: Require `score.history.read` or self.
+- `GET /activities/intelligences/:personId`, `GET /activities/physical/:personId`: Require `score.history.read` or self. Under `EVIDENCE_STEP` they return `403` to non-admins, also for their own record.
 - `POST/PATCH/DELETE /activities/entity` and `POST/PATCH/DELETE /assessments`: `URF_ADMIN` only (`settings.edit`).
 
 ## 4. Settings Keys
 
-| Key                             | Default                                                 | Valid Range / Values                                                                     |
-| ------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `scoring.model`                 | `LEGACY_SUM`                                            | `LEGACY_SUM`, `EVIDENCE_STEP`                                                            |
-| `scoring.stepRate`              | `0.10`                                                  | `0.01` to `0.5`                                                                          |
-| `scoring.start`                 | `50`                                                    | `0` to `100`                                                                             |
-| `scoring.cap`                   | `95`                                                    | `0` to `100` (must be > floor)                                                           |
-| `scoring.floor`                 | `5`                                                     | `0` to `100` (must be < cap)                                                             |
-| `scoring.partialStrength`       | `0.5`                                                   | `(0, 1]` (observer score 2)                                                              |
-| `scoring.lensPartialStrength`   | `0.75`                                                  | `(0, 1]` (Lens answer codes 2 and 4; migration `1768500611000`)                          |
-| `scoring.profileSeenMultiplier` | `0.5`                                                   | `[0, 1]`                                                                                 |
-| `scoring.zeroScoreStrength`     | `0.5`                                                   | `[0, 1]`                                                                                 |
-| `scoring.minClearForBand`       | `5`                                                     | integer >= 0                                                                             |
-| `scoring.clearWindowDays`       | `365`                                                   | integer >= 1                                                                             |
-| `scoring.recheckAfterDays`      | `182`                                                   | integer >= 1                                                                             |
-| `scoring.bands`                 | `{ GREEN: 70, YELLOW: 50, LIGHT_RED: 30 }`              | `GREEN > YELLOW > LIGHT_RED` in `[0, 100]`                                               |
-| `scoring.respondentWeight`      | `{ TEACHER: 1, PARENT: 1, FACILITATOR: 1, STUDENT: 1 }` | each `[0.1, 2]` (all 4 roles required; `stepRate * max <= 1`; migration `1768500609000`) |
-| `lens.requireAll64`             | `true`                                                  | boolean (applies in `LEGACY_SUM` only)                                                   |
+| Key                             | Default                                                 | Valid Range / Values                                                                      |
+| ------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `scoring.model`                 | `LEGACY_SUM`                                            | `LEGACY_SUM`, `EVIDENCE_STEP`                                                             |
+| `scoring.stepRate`              | `0.10`                                                  | `0.01` to `0.5`                                                                           |
+| `scoring.start`                 | `50`                                                    | `0` to `100`                                                                              |
+| `scoring.cap`                   | `95`                                                    | `0` to `100` (must be > floor)                                                            |
+| `scoring.floor`                 | `5`                                                     | `0` to `100` (must be < cap)                                                              |
+| `scoring.partialStrength`       | `0.5`                                                   | `(0, 1]` (observer score 2)                                                               |
+| `scoring.lensPartialStrength`   | `0.75`                                                  | `(0, 1]` (Lens answer codes 2 and 4; migration `1768500611000`)                           |
+| `scoring.profileSeenMultiplier` | `0.5`                                                   | `[0, 1]`                                                                                  |
+| `scoring.zeroScoreStrength`     | `0.5`                                                   | `[0, 1]`                                                                                  |
+| `scoring.minClearForBand`       | `5`                                                     | integer >= 0                                                                              |
+| `scoring.clearWindowDays`       | `365`                                                   | integer >= 1                                                                              |
+| `scoring.recheckAfterDays`      | `182`                                                   | integer >= 1                                                                              |
+| `scoring.bands`                 | `{ GREEN: 70, YELLOW: 50, LIGHT_RED: 30 }`              | `GREEN > YELLOW > LIGHT_RED` in `[0, 100]`                                                |
+| `scoring.respondentWeight`      | `{ TEACHER: 1, PARENT: 1, FACILITATOR: 1, STUDENT: 1 }` | each `[0.1, 2]` (all 4 roles required; `stepRate * max <= 1`; migration `1768500609000`)  |
+| `lens.requireAll64`             | `true`                                                  | boolean (applies in `LEGACY_SUM` only)                                                    |
+| `lens.viewDifferenceLimit`      | `30`                                                    | `(0, 100]`; two views this far apart set `viewsDiffer`                                    |
+| `access.facilitatorAsTeacher`   | `false`                                                 | boolean; `true` gives a `FACILITATOR` every `TEACHER` right                               |
+| `twinworks.physicalMinimums`    | groups in `physical_minimums_draft.json`                | per group `{ roles, minimums }`; `vision` and `movement` only, `[0, 100]`, each role once |
 
 ## 5. Permissions Matrix
 
 Stored in `role_permissions` (default deny on missing row, unknown role, or `NONE`):
 
-| Action                 | URF_ADMIN | TEACHER        | PARENT      | STUDENT | EMPLOYER         |
-| ---------------------- | --------- | -------------- | ----------- | ------- | ---------------- |
-| `lens.submit`          | `ALL`     | `OWN_STUDENTS` | `OWN_CHILD` | `SELF`  | `NONE`           |
-| `session.observe`      | `ALL`     | `OWN_STUDENTS` | `NONE`      | `NONE`  | `NONE`           |
-| `lens.read`            | `ALL`     | `OWN_STUDENTS` | `NONE`      | `NONE`  | `NONE`           |
-| `plan.read`            | `ALL`     | `OWN_STUDENTS` | `OWN_CHILD` | `NONE`  | `NONE`           |
-| `score.history.read`   | `ALL`     | `NONE`         | `NONE`      | `NONE`  | `NONE`           |
-| `override.request`     | `ALL`     | `OWN_STUDENTS` | `NONE`      | `NONE`  | `NONE`           |
-| `override.apply.raise` | `ALL`     | `NONE`         | `NONE`      | `NONE`  | `NONE`           |
-| `override.apply.lower` | `ALL`     | `NONE`         | `NONE`      | `NONE`  | `NONE`           |
-| `settings.edit`        | `ALL`     | `NONE`         | `NONE`      | `NONE`  | `NONE`           |
-| `rehearsal.read`       | `ALL`     | `OWN_STUDENTS` | `NONE`      | `NONE`  | `CONSENT_SCOPED` |
-| `fairness.read`        | `ALL`     | `NONE`         | `NONE`      | `NONE`  | `NONE`           |
+| Action                 | URF_ADMIN | TEACHER        | FACILITATOR    | PARENT      | STUDENT | EMPLOYER         |
+| ---------------------- | --------- | -------------- | -------------- | ----------- | ------- | ---------------- |
+| `lens.submit`          | `ALL`     | `OWN_STUDENTS` | `OWN_STUDENTS` | `OWN_CHILD` | `SELF`  | `NONE`           |
+| `session.observe`      | `ALL`     | `OWN_STUDENTS` | `OWN_STUDENTS` | `NONE`      | `NONE`  | `NONE`           |
+| `lens.read`            | `ALL`     | `OWN_STUDENTS` | `NONE`         | `OWN_CHILD` | `SELF`  | `NONE`           |
+| `plan.read`            | `ALL`     | `OWN_STUDENTS` | `NONE`         | `OWN_CHILD` | `NONE`  | `NONE`           |
+| `score.history.read`   | `ALL`     | `NONE`         | `NONE`         | `NONE`      | `NONE`  | `NONE`           |
+| `override.request`     | `ALL`     | `OWN_STUDENTS` | `NONE`         | `NONE`      | `NONE`  | `NONE`           |
+| `override.apply.raise` | `ALL`     | `NONE`         | `NONE`         | `NONE`      | `NONE`  | `NONE`           |
+| `override.apply.lower` | `ALL`     | `NONE`         | `NONE`         | `NONE`      | `NONE`  | `NONE`           |
+| `settings.edit`        | `ALL`     | `NONE`         | `NONE`         | `NONE`      | `NONE`  | `NONE`           |
+| `rehearsal.read`       | `ALL`     | `OWN_STUDENTS` | `NONE`         | `NONE`      | `NONE`  | `CONSENT_SCOPED` |
+| `fairness.read`        | `ALL`     | `NONE`         | `NONE`         | `NONE`      | `NONE`  | `NONE`           |
 
 Active link-type grants in `link_type_permissions`:
 
 - `TEACHER_STUDENT`: `lens.submit`, `session.observe`, `lens.read`, `plan.read`, `override.request`, `rehearsal.read`.
-- `PARENT_CHILD`: `lens.submit`, `plan.read`.
+- `PARENT_CHILD`: `lens.submit`, `lens.read`, `plan.read`.
 - `STUDENT_STUDENT`: grants nothing.
 
 ## 6. Data Flow (Answer to Intelligence Score)
@@ -155,6 +158,18 @@ Active link-type grants in `link_type_permissions`:
 6. The answer maps to an evidence event `(target, strength)` via `lensAnswerToEvent` or `observationToEvent` and is written to `responses` (`kind = ANSWER`).
 7. The service computes the order-independent visit batch from `scoreAtVisitStart` (`applyBatch`) and updates `intelligence.data` and `intelligence.meta` (`clearCount12m`, `lastEvidenceAt`, `band`, `reCheckDue`).
 8. Confirmed admin overrides insert a `responses` row with `kind = OVERRIDE` and `setValue`, then fold all visits and override resets in `(visitDate, visitId)` order via `ScoringRecomputeService`.
+
+## 6a. Separate Views (`EVIDENCE_STEP` only)
+
+`src/scoring/lens-views.ts` works these out from the stored answers on every read. Nothing extra is stored.
+
+- A view is one person's Lens answers about one student, for one intelligence. It starts at `scoring.start` and uses only that person's answers. If two people of the same role answered, the one who answered last counts.
+- Roles with a view: `TEACHER`, `PARENT`, `STUDENT`, and `FACILITATOR` when one has answered.
+- `score` in results, report and living plan is the plain average of the views that have a band. It is a summary only. No view with a band means `UNDER_RESEARCH` and no average.
+- `viewsDiffer` is true when two views with a band are at least `lens.viewDifferenceLimit` apart.
+- An applied override resets every view to the new value. `currentValue` on an override request is the shown average.
+- Session notes do not change a view. They still change the stored running score, which TwinWorks reads.
+- Check: teacher `[1,1,1,1,1,1,2,2]` = 77.3, parent 8 x code 4 = 26.8, average 52.1, flag on.
 
 ## 7. Switching `scoring.model` to `EVIDENCE_STEP`
 
@@ -193,9 +208,9 @@ pnpm seed:access
 ### From Build Spec Section 7
 
 1. **Physical and vision assessment keys and scale (Decided):** Keep the existing attributes (`vision`, `hearing`, `speech`, `intellectual`, `movement`, `smell`, `touch`) on a `0-100` scale as built. The spec alias `mobility` maps to `movement`.
-2. **Hearing and colour vision supports (Done, Phase F2):** Both are workplace supports and checks, never hard blocks. Hearing `< 30` adds a required support line (`visual or vibrating alarm`) with safety-alarm reason text on every role, and produces no line when hearing is missing or `UNDER_RESEARCH`. Roles listed under `colourVisionCheckRoles` in `src/data/seed/physical_minimums_draft.json` (`R09`, `I02`, `I06`) add a non-blocking check line (`colour vision check needed before placement`) regardless of whether vision data exists, without changing the intelligence match.
+2. **Hearing and colour vision supports (Done, Phase F2):** Both are workplace supports and checks, never hard blocks. Hearing `< 30` adds a required support line (`visual or vibrating alarm needed`) with safety-alarm reason text on every role, and produces no line when hearing is missing or `UNDER_RESEARCH`. Roles listed under `colourVisionCheckRoles` in `src/data/seed/physical_minimums_draft.json` (`R09`, `I02`, `I06`) add a non-blocking check line (`colour vision check needed`) regardless of whether vision data exists, without changing the intelligence match.
 3. **School Administrator role (Decided):** Dropped for the first release. A school administrator is a `TEACHER` with `TEACHER_STUDENT` links.
-4. **Student self-view (Decided):** `STUDENT` keeps `plan.read = NONE` until a child-friendly, no-numbers design exists.
+4. **Student self-view (Decided):** `STUDENT` keeps `plan.read = NONE` until a child-friendly, no-numbers design exists. Students can read their own Lens bands (`lens.read = SELF`).
 5. **Respondent weights (Decided via EGM brainstorm, Phase F1):**
    - **Options considered:** (A) Equal defaults `{ TEACHER: 1, PARENT: 1, FACILITATOR: 1, STUDENT: 1 }` with admin calibration in `[0.1, 2.0]`; (B) Lower `STUDENT` default (0.5 or 0.7) while keeping adult roles at 1.0; (C) Unequal defaults across `TEACHER`, `PARENT`, and `FACILITATOR`; (D) Context-dependent adaptive weights.
    - **Decision:** Keep equal defaults `{ TEACHER: 1, PARENT: 1, FACILITATOR: 1, STUDENT: 1 }` in `scoring.respondentWeight`, editable by `URF_ADMIN` via `PATCH /api/v1/settings/scoring.respondentWeight` with each role validated in `[0.1, 2.0]` (all four roles required, `stepRate * max(weight) <= 1`), seeded idempotently by migration `1768500609000`.
@@ -205,8 +220,8 @@ pnpm seed:access
 
 ### Found During Implementation
 
-8. **Legacy `POST /persons/add-child` route (Question for Glenn):** This route still creates `relationType: 'educator'` rows, which do not grant `TEACHER_STUDENT` permissions. Confirm with Glenn whether to retire it in favor of admin-managed `/access/links`.
+8. **Legacy `POST /persons/add-child` route (Removed, Glenn's choice, 17 Dec):** Admins create people with `POST /persons` and link them with `/access/links`. The `Add child` form in `aadhya-web` still calls the removed route.
 9. **Password hash exposure (Fixed):** `Person.password` now uses `@Column({ select: false })` so hashed passwords are excluded from queries by default, and `AuthService.login` opts in explicitly via `.addSelect('person.password')`.
 10. **Project O stub guard (Decided):** `ALLOW_STUBS_FOR_REAL_DATA` stays `false` until real Project O identity and consent services are live.
-11. **TwinWorks draft physical minimums (Note):** `src/data/seed/physical_minimums_draft.json` values remain marked `draft: true` on rehearsal responses pending URF approval.
+11. **TwinWorks physical minimums (Editable):** `URF_ADMIN` edits `twinworks.physicalMinimums`; re-seeding roles does not overwrite it. `src/data/seed/physical_minimums_draft.json` values remain marked `draft: true` on rehearsal responses pending URF approval.
 12. **Trajectory threshold re-check (Note):** Re-check `heldWithin = 0.4` and the 8-point flag threshold with simulated terms after `scoring.model` switches to `EVIDENCE_STEP`.

@@ -17,6 +17,7 @@ import { IdentityService } from '../project-o/identity.service';
 import { ProjectOStubGuardService } from '../project-o/project-o-guard.service';
 import { DEFAULT_SCORING_SETTINGS } from '../scoring';
 import { ScoringRecomputeService } from '../scoring/scoring-recompute.service';
+import { lensAnswers } from '../../test/lens-answers';
 import type { SettingsService } from '../settings/settings.service';
 import { validateTwinWorksSeedData } from '../twinworks/twinworks-seed.service';
 import { TwinWorksService } from '../twinworks/twinworks.service';
@@ -200,6 +201,9 @@ function createOverridesHarness() {
   } as unknown as DataSource;
 
   const settingsService = {
+    get: jest.fn(async (key: string) =>
+      key === 'twinworks.physicalMinimums' ? rawPhysicalDraft.groups : 30,
+    ),
     getScoringSettings: jest.fn(async () => ({
       ...DEFAULT_SCORING_SETTINGS,
       model: 'EVIDENCE_STEP' as const,
@@ -229,6 +233,7 @@ function createOverridesHarness() {
     intelligenceRepo as any,
     physicalRepo as any,
     new ProjectOStubGuardService(new IdentityService(), new ConsentService()),
+    settingsService,
   );
 
   return { db, service, twinWorksService, lockCalls };
@@ -241,6 +246,25 @@ describe('OverridesService workflow (E2: raise, lower, dual-admin confirm, doubl
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it('takes currentValue from the shown average, not from the stored running score', async () => {
+    const { db, service } = createOverridesHarness();
+    db.responses.push(
+      ...lensAnswers('TEACHER', TEACHER_ID, 'mus', [1, 1, 1, 1, 1, 1, 2, 2]).map((r) => ({
+        ...r,
+        personId: STUDENT_ID,
+      })),
+    );
+    // 75 is above the stored 70 but below the shown 77.3, so it is a lowering
+    const request = await service.createRequest(
+      { personId: STUDENT_ID, intelligence: 'mus', requestedValue: 75, reason: 'Check' },
+      TEACHER_ID,
+      new Date('2026-12-17T00:00:00Z'),
+    );
+    expect(request.currentValue).toBe(77.3);
+    const applied = await service.apply(request.id, { id: ADMIN_1_ID, role: 'URF_ADMIN' });
+    expect(applied.status).toBe('CONFIRM_NEEDED');
   });
 
   it('requires a non-empty reason and valid finite requestedValue within [floor, cap]', async () => {

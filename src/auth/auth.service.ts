@@ -1,10 +1,16 @@
-import { Injectable, UnauthorizedException, ConflictException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { normalizeUserRole } from '../access/access.constants';
 import { Person } from '../entities/person.entity';
+import { SettingsService } from '../settings/settings.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 
@@ -14,6 +20,7 @@ export class AuthService {
     @InjectRepository(Person)
     private personRepository: Repository<Person>,
     private jwtService: JwtService,
+    private settingsService: SettingsService,
   ) {}
 
   async register(registerDto: RegisterDto) {
@@ -98,6 +105,19 @@ export class AuthService {
     };
   }
 
+  /** Re-check the signed-in user's password. 403, not 401: the session itself is still valid. */
+  async confirmPassword(userId: string, password: string): Promise<void> {
+    const person = await this.personRepository
+      .createQueryBuilder('person')
+      .addSelect('person.password')
+      .where('person.id = :userId', { userId })
+      .getOne();
+
+    if (!person || !(await bcrypt.compare(password, person.password))) {
+      throw new ForbiddenException('Password is incorrect');
+    }
+  }
+
   async validateUser(userId: string) {
     const person = await this.personRepository.findOne({
       where: { id: userId },
@@ -108,13 +128,16 @@ export class AuthService {
     }
 
     const normalizedRole = normalizeUserRole(person.role) ?? person.role;
+    const actsAsTeacher =
+      normalizedRole === 'FACILITATOR' &&
+      (await this.settingsService.get('access.facilitatorAsTeacher'));
 
     return {
       id: person.id,
       username: person.username,
       name: person.name,
       yob: person.yob,
-      role: normalizedRole,
+      role: actsAsTeacher ? 'TEACHER' : normalizedRole,
       rawRole: person.role,
     };
   }

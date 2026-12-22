@@ -11,7 +11,7 @@ import type {
  * Pure placement rehearsal combining intelligence match (spec 3.1) and physical check (spec 3.5).
  * Intelligence match and its reading are never altered by the physical check.
  * When any physical attribute has left > 0 after supports, readingText becomes
- * "Not yet: workplace change needed" and the role stays listed.
+ * "workplace change needed" and the role stays listed.
  */
 export function rehearsePlacement(
   intelligenceProfile: IntelligenceProfile,

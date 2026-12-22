@@ -69,7 +69,7 @@ export class ResponsesController {
     let respondentRole: RespondentRole;
     if (callerRole === 'STUDENT') {
       respondentRole = 'STUDENT';
-    } else if (callerRole === 'TEACHER') {
+    } else if (callerRole === 'TEACHER' || callerRole === 'FACILITATOR') {
       respondentRole =
         typeof user?.rawRole === 'string' && user.rawRole.trim().toUpperCase() === 'FACILITATOR'
           ? 'FACILITATOR'
@@ -83,13 +83,11 @@ export class ResponsesController {
       throw new ForbiddenException('Role is not permitted to submit answers');
     }
 
-    // profileHidden is settable only by URF_ADMIN or TEACHER
-    if (
-      submitAnswerDto.profileHidden !== undefined &&
-      callerRole !== 'URF_ADMIN' &&
-      callerRole !== 'TEACHER'
-    ) {
-      throw new ForbiddenException('Only URF_ADMIN or TEACHER may set profileHidden');
+    // profileHidden is settable only by URF_ADMIN, TEACHER or FACILITATOR
+    const maySetProfileHidden =
+      callerRole === 'URF_ADMIN' || callerRole === 'TEACHER' || callerRole === 'FACILITATOR';
+    if (submitAnswerDto.profileHidden !== undefined && !maySetProfileHidden) {
+      throw new ForbiddenException('Only URF_ADMIN, TEACHER or FACILITATOR may set profileHidden');
     }
 
     const result = await this.responsesService.submitAnswer(
@@ -100,16 +98,16 @@ export class ResponsesController {
       {
         respondentRole,
         observerId,
-        profileHidden:
-          callerRole === 'URF_ADMIN' || callerRole === 'TEACHER'
-            ? submitAnswerDto.profileHidden
-            : undefined,
+        profileHidden: maySetProfileHidden ? submitAnswerDto.profileHidden : undefined,
         recordedBy: callerId,
         delegatedObserver,
       },
     );
 
-    if (result.scoringModel === 'EVIDENCE_STEP' && callerRole !== 'URF_ADMIN') {
+    if (
+      callerRole === 'FACILITATOR' ||
+      (result.scoringModel === 'EVIDENCE_STEP' && callerRole !== 'URF_ADMIN')
+    ) {
       return {
         acknowledged: true,
         domain: result.domain,
@@ -131,25 +129,23 @@ export class ResponsesController {
     @Query('activityId') activityId?: string,
     @Query('limit') limit?: number,
     @Query('offset') offset?: number,
+    @CurrentUser() user?: any,
   ) {
-    return await this.responsesService.findAll({
-      personId,
-      activityId,
-      limit,
-      offset,
-    });
+    const rows = await this.responsesService.findAll({ personId, activityId, limit, offset });
+    return await this.responsesService.forViewer(rows, user?.role);
   }
 
   @Get('my-responses')
   @Version('1')
   async getMyResponses(@CurrentUser() user: any) {
-    return await this.responsesService.findByPerson(user.id ?? user.sub);
+    const rows = await this.responsesService.findByPerson(user.id ?? user.sub);
+    return await this.responsesService.forViewer(rows, user.role);
   }
 
   @Get('my-stats')
   @Version('1')
   async getMyStats(@CurrentUser() user: any) {
-    return await this.responsesService.getPersonStats(user.id ?? user.sub);
+    return await this.responsesService.getPersonStats(user.id ?? user.sub, user.role);
   }
 
   @Get(':id')
@@ -164,8 +160,9 @@ export class ResponsesController {
   @Version('1')
   @UseGuards(PermissionsGuard)
   @RequirePermission('score.history.read', { allowSelf: true, personIdSource: 'params' })
-  async findByPerson(@Param('personId', ParseUUIDPipe) personId: string) {
-    return await this.responsesService.findByPerson(personId);
+  async findByPerson(@Param('personId', ParseUUIDPipe) personId: string, @CurrentUser() user: any) {
+    const rows = await this.responsesService.findByPerson(personId);
+    return await this.responsesService.forViewer(rows, user?.role);
   }
 
   @Get('activity/:activityId')
@@ -180,7 +177,10 @@ export class ResponsesController {
   @Version('1')
   @UseGuards(PermissionsGuard)
   @RequirePermission('score.history.read', { allowSelf: true, personIdSource: 'params' })
-  async getPersonStats(@Param('personId', ParseUUIDPipe) personId: string) {
-    return await this.responsesService.getPersonStats(personId);
+  async getPersonStats(
+    @Param('personId', ParseUUIDPipe) personId: string,
+    @CurrentUser() user: any,
+  ) {
+    return await this.responsesService.getPersonStats(personId, user?.role);
   }
 }

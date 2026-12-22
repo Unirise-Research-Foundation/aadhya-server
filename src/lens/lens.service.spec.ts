@@ -1,3 +1,4 @@
+import { lensAnswers } from '../../test/lens-answers';
 import { UnprocessableEntityException } from '@nestjs/common';
 import { filterActiveActivitiesForVersion } from '../activities/active-activities.helper';
 import { Activity } from '../entities/activity.entity';
@@ -41,6 +42,7 @@ describe('LensService & active-version question filtering', () => {
       get: jest.fn(async (key: string) => {
         if (key === 'lens.requireAll64') return opts.requireAll64;
         if (key === 'scoring.model') return opts.model;
+        if (key === 'lens.viewDifferenceLimit') return 30;
         return undefined;
       }),
       getScoringSettings: jest.fn(async () => ({
@@ -114,10 +116,14 @@ describe('LensService & active-version question filtering', () => {
       } as unknown as Intelligence,
     });
 
-    const report = await completeSvc.getReport('p1');
+    const report = await completeSvc.getReport('p1', { viewerRole: 'TEACHER' });
     expect(report.isComplete).toBe(true);
     expect(report.answeredCount).toBe(4);
     expect(report.domains.find((d) => d.key === 'mus')?.score).toBe(65);
+
+    const parentReport = await completeSvc.getReport('p1', { viewerRole: 'PARENT' });
+    expect(parentReport.domains.every((d) => d.score === null)).toBe(true);
+    expect(parentReport.answeredCount).toBeUndefined();
 
     const relaxedSvc = buildService({
       model: 'LEGACY_SUM',
@@ -125,7 +131,7 @@ describe('LensService & active-version question filtering', () => {
       activities,
       responses: [],
     });
-    const relaxedReport = await relaxedSvc.getReport('p1');
+    const relaxedReport = await relaxedSvc.getReport('p1', { viewerRole: 'TEACHER' });
     expect(relaxedReport.isComplete).toBe(false);
     expect(relaxedReport.answeredCount).toBe(0);
   });
@@ -136,35 +142,24 @@ describe('LensService & active-version question filtering', () => {
       model: 'EVIDENCE_STEP',
       requireAll64: true,
       activities,
-      responses: [{ id: 'r-1', personId: 'p1', activityId: 'act-1', kind: 'ANSWER' } as Response],
-      intelligence: {
-        personId: 'p1',
-        data: { MUSICAL: 61.5, SPATIAL: 76.0 },
-        meta: {
-          MUSICAL: {
-            clearCount12m: 3,
-            lastEvidenceAt: '2026-12-10T00:00:00.000Z',
-            band: 'UNDER_RESEARCH',
-            reCheckDue: false,
-          },
-          SPATIAL: {
-            clearCount12m: 8,
-            lastEvidenceAt: '2026-12-10T00:00:00.000Z',
-            band: 'GREEN',
-            reCheckDue: false,
-          },
-        },
-      } as unknown as Intelligence,
+      responses: [
+        ...lensAnswers('TEACHER', 't1', 'mus', [1, 1]),
+        ...lensAnswers('TEACHER', 't1', 'spa', [1, 1, 1, 1, 1, 1, 2, 2]),
+      ],
+      // The stored running score mixes every respondent and must not be shown
+      intelligence: { personId: 'p1', data: { SPATIAL: 12 }, meta: {} } as unknown as Intelligence,
     });
 
     const teacherReport = await service.getReport('p1', { viewerRole: 'TEACHER' });
     expect(teacherReport.scoringModel).toBe('EVIDENCE_STEP');
     expect(teacherReport.domains.find((d) => d.key === 'mus')?.band).toBe('UNDER_RESEARCH');
     expect(teacherReport.domains.find((d) => d.key === 'mus')?.score).toBeNull();
-    expect(teacherReport.domains.find((d) => d.key === 'spa')?.score).toBe(76.0);
+    expect(teacherReport.domains.find((d) => d.key === 'spa')?.score).toBe(77.3);
 
-    const adminReport = await service.getReport('p1', { viewerRole: 'URF_ADMIN' });
-    expect(adminReport.domains.find((d) => d.key === 'mus')?.score).toBe(61.5);
+    const parentReport = await service.getReport('p1', { viewerRole: 'PARENT' });
+    const parentSpatial = parentReport.domains.find((d) => d.key === 'spa');
+    expect(parentSpatial).toMatchObject({ band: 'GREEN', score: null });
+    expect(parentSpatial?.clearCount12m).toBeUndefined();
   });
 
   it('filterActiveActivitiesForVersion returns only isActive rows up to activeVersion in displayOrder', () => {

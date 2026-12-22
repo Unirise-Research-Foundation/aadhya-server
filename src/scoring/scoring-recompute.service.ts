@@ -50,7 +50,7 @@ function asRespondentRole(value: string | null | undefined): RespondentRole | un
   return VALID_RESPONDENT_ROLES.has(value) ? (value as RespondentRole) : undefined;
 }
 
-function isPhysicalResponse(response: Response): boolean {
+export function isPhysicalResponse(response: Response): boolean {
   const kind = response.activity?.assessmentKind;
   if (kind === 'PHYSICAL' || kind === 'VISION') {
     return true;
@@ -58,7 +58,7 @@ function isPhysicalResponse(response: Response): boolean {
   return (response.domain ?? response.activity?.domain ?? '').toLowerCase() === 'physical';
 }
 
-function resolveIntelligenceKeyForResponse(response: Response): IntelligenceKey | null {
+export function resolveIntelligenceKeyForResponse(response: Response): IntelligenceKey | null {
   return toIntelligenceKey(
     response.activity?.intelligence ?? response.attribute ?? response.activity?.attribute ?? '',
   );
@@ -68,7 +68,10 @@ function resolvePhysicalKeyForResponse(response: Response): PhysicalAttributeKey
   return toPhysicalAttributeKey(response.attribute ?? response.activity?.attribute ?? '');
 }
 
-function toRecomputeEvent(response: Response, settings: ScoringSettings): RecomputeEvent | null {
+export function toRecomputeEvent(
+  response: Response,
+  settings: ScoringSettings,
+): RecomputeEvent | null {
   const visitId = response.visitId ?? response.id;
   const occurredAt =
     response.metadata?.answeredAt && typeof response.metadata.answeredAt === 'string'
