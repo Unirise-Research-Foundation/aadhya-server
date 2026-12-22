@@ -92,6 +92,7 @@ describe('SettingsService', () => {
       expect(await service.get('scoring.cap')).toBe(95);
       expect(await service.get('scoring.floor')).toBe(5);
       expect(await service.get('scoring.partialStrength')).toBe(0.5);
+      expect(await service.get('scoring.lensPartialStrength')).toBe(0.75);
       expect(await service.get('scoring.profileSeenMultiplier')).toBe(0.5);
       expect(await service.get('scoring.zeroScoreStrength')).toBe(0.5);
       expect(await service.get('scoring.minClearForBand')).toBe(5);
@@ -103,6 +104,20 @@ describe('SettingsService', () => {
         PARENT: 1,
         FACILITATOR: 1,
         STUDENT: 1,
+      });
+    });
+
+    it('maps lensPartialStrength and partialStrength from their own keys', async () => {
+      await service.set('scoring.lensPartialStrength', 0.9);
+      expect(await service.getScoringSettings()).toMatchObject({
+        partialStrength: 0.5,
+        lensPartialStrength: 0.9,
+      });
+
+      await service.set('scoring.partialStrength', 0.3);
+      expect(await service.getScoringSettings()).toMatchObject({
+        partialStrength: 0.3,
+        lensPartialStrength: 0.9,
       });
     });
 
@@ -177,6 +192,7 @@ describe('SettingsService', () => {
       await expect(service.set('scoring.cap', 90)).resolves.toBeDefined();
       await expect(service.set('scoring.floor', 10)).resolves.toBeDefined();
       await expect(service.set('scoring.partialStrength', 1)).resolves.toBeDefined();
+      await expect(service.set('scoring.lensPartialStrength', 1)).resolves.toBeDefined();
       await expect(service.set('scoring.profileSeenMultiplier', 0)).resolves.toBeDefined();
       await expect(service.set('scoring.zeroScoreStrength', 0)).resolves.toBeDefined();
       await expect(service.set('scoring.minClearForBand', 0)).resolves.toBeDefined();
@@ -217,6 +233,15 @@ describe('SettingsService', () => {
       await expect(service.set('scoring.floor', 95)).rejects.toThrow(BadRequestException);
       await expect(service.set('scoring.partialStrength', 0)).rejects.toThrow(BadRequestException);
       await expect(service.set('scoring.partialStrength', 1.2)).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(service.set('scoring.lensPartialStrength', 0)).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(service.set('scoring.lensPartialStrength', 1.2)).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(service.set('scoring.lensPartialStrength', Number.NaN)).rejects.toThrow(
         BadRequestException,
       );
       await expect(service.set('scoring.profileSeenMultiplier', -0.1)).rejects.toThrow(

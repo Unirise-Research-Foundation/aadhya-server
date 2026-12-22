@@ -28,7 +28,10 @@ export interface ScoringSettings {
   start: number;
   cap: number;
   floor: number;
+  /** Strength of an observer score of 2 (Engaged). */
   partialStrength: number;
+  /** Strength of Lens answer codes 2 and 4 (Somewhat agree / Somewhat disagree). */
+  lensPartialStrength: number;
   profileSeenMultiplier: number;
   zeroScoreStrength: number;
   minClearForBand: number;
@@ -45,6 +48,7 @@ export interface PartialScoringSettings {
   cap?: number;
   floor?: number;
   partialStrength?: number;
+  lensPartialStrength?: number;
   profileSeenMultiplier?: number;
   zeroScoreStrength?: number;
   minClearForBand?: number;

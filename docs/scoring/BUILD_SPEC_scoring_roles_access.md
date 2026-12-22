@@ -53,11 +53,13 @@ Lens answer code (responseScale in Lens_Seed.json):
 | code | label               | target | strength |
 |------|---------------------|--------|----------|
 | 1    | Completely agree    | 100    | 1.0 |
-| 2    | Somewhat agree      | 100    | 0.5 |
+| 2    | Somewhat agree      | 100    | 0.75 |
 | 3    | Unsure              | -      | 0 (stored, no change) |
-| 4    | Somewhat disagree   | 0      | 0.5 |
+| 4    | Somewhat disagree   | 0      | 0.75 |
 | 5    | Completely disagree | 0      | 1.0 |
 | null | not answered        | no event | |
+
+The 0.75 is the setting `scoring.lensPartialStrength`. It is separate from `scoring.partialStrength` (0.5), which applies to observer score 2 only.
 
 Trajectory observer score (observationScale in Trajectory_Seed.json):
 
@@ -102,11 +104,15 @@ One batch event: target = round(100 * points / max), alpha = 1 - 0.9^n where n =
 - 8 x Unsure from 50                          -> 50, clearCount 0, UNDER_RESEARCH
 - 4 x code1 + 4 x code5                       -> 50.0, clearCount 8, YELLOW
 - 4 x code1 + 4 x code3                       -> 67.2, clearCount 4, UNDER_RESEARCH
-- teacher [1,1,1,1,1,1,2,2]                   -> 76.0
-- same + parent 8 x code3 (same visit)        -> 76.0
-- same + parent 8 x code4 (same visit)        -> 59.3
+- one Somewhat agree from 50, 70, 75, 90      -> +3.75, +2.25, +1.875, +0.75
+- one Somewhat disagree from 50, 70, 75, 90   -> -3.75, -5.25, -5.625, -6.75
+- teacher [1,1,1,1,1,1,2,2]                   -> 77.3
+- same + parent 8 x code3 (same visit)        -> 77.3
+- same + parent 8 x code4 (same visit)        -> 54.2
+- parent 8 x code4 alone                      -> 26.8, RED
+- two full sittings of 8 x code2              -> 73.2 (GREEN), 85.6
 - three full sittings of 8 x code1            -> 78.5, 90.7, 95.0 (cap)
-- P-09 Musical, made-up visits from 50: [1,1,2] -> 61.5 (live: 55.0, 59.5, 61.5); then [1,3,1,2,1] -> 73.4; parent [3,3,3,3,3,3,1,2] -> 77.2; [2,2,3,4,4,5,3,2] -> 66.8; [4,5,5,4,3,5,4,5] -> 37.6. The 8 teacher answers as one visit also give 73.4.
+- P-09 Musical, made-up visits from 50: [1,1,2] -> 62.5 (live: 55.0, 59.5, 62.5); then [1,3,1,2,1] -> 74.7; parent [3,3,3,3,3,3,1,2] -> 79.0; [2,2,3,4,4,5,3,2] -> 66.6; [4,5,5,4,3,5,4,5] -> 34.6. The 8 teacher answers as one visit also give 74.7.
 - Trajectory_Seed observations 1-21 starting from the seed `base` profiles, each observation its own visit: e.g. obs 1 P-07 nat 85.0->86.5, intra 70.0->73.0, kin 82.0->82.9; obs 13 P-08 lin 30.0->28.8 (role Namer lin 0.8 -> strength 0.4); obs 15 P-07 kin 82.9->83.8 (profile seen, half strength); obs 18 P-06 log 81.2->83.1, kin 30.0->33.5.
 
 ## 2. Settings keys (settings table; URF admin editable; recompute after change)
@@ -117,7 +123,8 @@ One batch event: target = round(100 * points / max), alpha = 1 - 0.9^n where n =
 | scoring.stepRate              | 0.10 | 0.01-0.5 |
 | scoring.start                 | 50 | 0-100 |
 | scoring.cap / scoring.floor   | 95 / 5 | |
-| scoring.partialStrength       | 0.5 | |
+| scoring.partialStrength       | 0.5 | (0, 1]; observer score 2 |
+| scoring.lensPartialStrength   | 0.75 | (0, 1]; Lens codes 2 and 4 |
 | scoring.profileSeenMultiplier | 0.5 | |
 | scoring.zeroScoreStrength     | 0.5 | (times role weight) |
 | scoring.minClearForBand       | 5 | |

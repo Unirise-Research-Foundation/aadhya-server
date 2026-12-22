@@ -416,13 +416,13 @@ describe('ResponsesService (B3 & B4)', () => {
     expect(db.responses).toHaveLength(1);
   });
 
-  it('reproduces P-09 Musical sequence (live 55.0, 59.5, 61.5 and multi-visit 73.4, 77.2, 66.8, 37.6)', async () => {
+  it('reproduces P-09 Musical sequence (live 55.0, 59.5, 62.5 and multi-visit 74.7, 79.0, 66.6, 34.6)', async () => {
     const { service, db, seedLensAssessmentWithMusicalItems } = createHarness('EVIDENCE_STEP');
     // 8 musical + 1 extra spatial statement so partial visits stay open until 24h elapses
     const { musicalActivities } = seedLensAssessmentWithMusicalItems(8, 1);
     const personId = 'person-p09';
 
-    // Visit 1 (partial): [1, 1, 2] -> live scores 55.0, 59.5, 61.5
+    // Visit 1 (partial): [1, 1, 2] -> live scores 55.0, 59.5, 62.5
     const t1 = new Date('2026-01-10T10:00:00Z');
     const v1a1 = await service.submitAnswer(musicalActivities[0].id, 1, personId, 5, {
       respondentRole: 'TEACHER',
@@ -444,10 +444,10 @@ describe('ResponsesService (B3 & B4)', () => {
       respondentRole: 'TEACHER',
       now: new Date(t1.getTime() + 120_000),
     });
-    expect(round1(v1a3.scores.MUSICAL)).toBe(61.5);
+    expect(round1(v1a3.scores.MUSICAL)).toBe(62.5);
     expect(v1a3.visitId).toBe(v1a1.visitId);
 
-    // Visit 2 (>24h later): [1, 3, 1, 2, 1] -> 73.4
+    // Visit 2 (>24h later): [1, 3, 1, 2, 1] -> 74.7
     const t2 = new Date('2026-01-12T10:00:00Z');
     const v2Codes = [1, 3, 1, 2, 1];
     let lastResult = v1a3;
@@ -463,12 +463,12 @@ describe('ResponsesService (B3 & B4)', () => {
         },
       );
     }
-    expect(round1(lastResult.scores.MUSICAL)).toBe(73.4);
+    expect(round1(lastResult.scores.MUSICAL)).toBe(74.7);
     expect(lastResult.meta?.MUSICAL.band).toBe('GREEN');
     expect(db.visits).toHaveLength(2);
     expect(db.visits[0].closedAt).not.toBeNull();
 
-    // Visit 3 (parent, later): [3, 3, 3, 3, 3, 3, 1, 2] -> 77.2
+    // Visit 3 (parent, later): [3, 3, 3, 3, 3, 3, 1, 2] -> 79.0
     const t3 = new Date('2026-02-01T10:00:00Z');
     const v3Codes = [3, 3, 3, 3, 3, 3, 1, 2];
     for (let i = 0; i < v3Codes.length; i += 1) {
@@ -477,9 +477,9 @@ describe('ResponsesService (B3 & B4)', () => {
         now: new Date(t3.getTime() + i * 60_000),
       });
     }
-    expect(round1(lastResult.scores.MUSICAL)).toBe(77.2);
+    expect(round1(lastResult.scores.MUSICAL)).toBe(79.0);
 
-    // Visit 4: [2, 2, 3, 4, 4, 5, 3, 2] -> 66.8
+    // Visit 4: [2, 2, 3, 4, 4, 5, 3, 2] -> 66.6
     const t4 = new Date('2026-06-01T10:00:00Z');
     const v4Codes = [2, 2, 3, 4, 4, 5, 3, 2];
     for (let i = 0; i < v4Codes.length; i += 1) {
@@ -488,9 +488,9 @@ describe('ResponsesService (B3 & B4)', () => {
         now: new Date(t4.getTime() + i * 60_000),
       });
     }
-    expect(round1(lastResult.scores.MUSICAL)).toBe(66.8);
+    expect(round1(lastResult.scores.MUSICAL)).toBe(66.6);
 
-    // Visit 5: [4, 5, 5, 4, 3, 5, 4, 5] -> 37.6
+    // Visit 5: [4, 5, 5, 4, 3, 5, 4, 5] -> 34.6
     const t5 = new Date('2026-10-01T10:00:00Z');
     const v5Codes = [4, 5, 5, 4, 3, 5, 4, 5];
     for (let i = 0; i < v5Codes.length; i += 1) {
@@ -499,7 +499,7 @@ describe('ResponsesService (B3 & B4)', () => {
         now: new Date(t5.getTime() + i * 60_000),
       });
     }
-    expect(round1(lastResult.scores.MUSICAL)).toBe(37.6);
+    expect(round1(lastResult.scores.MUSICAL)).toBe(34.6);
     expect(lastResult.meta?.MUSICAL.band).toBe('LIGHT_RED');
 
     // Verify exact match against pure engine

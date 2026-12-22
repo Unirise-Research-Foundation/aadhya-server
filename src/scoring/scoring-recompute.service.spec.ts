@@ -211,7 +211,7 @@ describe('ScoringRecomputeService & ScoringController', () => {
         kind: 'ANSWER' as const,
         answerCode: 4,
         target: 0,
-        strength: 0.5,
+        strength: 0.75,
         imported: false,
         createdAt: visitMixed.visitDate,
       },
@@ -227,7 +227,7 @@ describe('ScoringRecomputeService & ScoringController', () => {
         kind: 'ANSWER' as const,
         answerCode: 2,
         target: 100,
-        strength: 0.5,
+        strength: 0.75,
         imported: false,
         createdAt: visitMixed.visitDate,
       },
@@ -323,7 +323,7 @@ describe('ScoringRecomputeService & ScoringController', () => {
     const result = await service.recomputePerson(personId, new Date('2026-12-17T00:00:00Z'));
 
     // Exact hand-computed value for TEACHER=1.5(code1), PARENT=0.5(code4), STUDENT=0.8(code2), FACILITATOR=1.2(obs3)
-    const expected = 50 + (1 - 0.85 * 0.975 * 0.96 * 0.88) * (310 / 3.35 - 50);
+    const expected = 50 + (1 - 0.85 * 0.9625 * 0.94 * 0.88) * (330 / 3.675 - 50);
     expect(result.intelligence.data.MUSICAL).toBeCloseTo(expected, 10);
     expect(result.intelligence.meta.MUSICAL.clearCount12m).toBe(4);
     expect(result.intelligence.meta.MUSICAL.band).toBe('UNDER_RESEARCH');

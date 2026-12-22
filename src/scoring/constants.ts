@@ -47,6 +47,7 @@ export const DEFAULT_SCORING_SETTINGS: Readonly<ScoringSettings> = Object.freeze
   cap: 95,
   floor: 5,
   partialStrength: 0.5,
+  lensPartialStrength: 0.75,
   profileSeenMultiplier: 0.5,
   zeroScoreStrength: 0.5,
   minClearForBand: 5,

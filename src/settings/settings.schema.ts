@@ -16,6 +16,7 @@ export interface SettingsValueMap {
   'scoring.cap': number;
   'scoring.floor': number;
   'scoring.partialStrength': number;
+  'scoring.lensPartialStrength': number;
   'scoring.profileSeenMultiplier': number;
   'scoring.zeroScoreStrength': number;
   'scoring.minClearForBand': number;
@@ -35,6 +36,7 @@ export const DEFAULT_SETTINGS_VALUES: Readonly<SettingsValueMap> = Object.freeze
   'scoring.cap': DEFAULT_SCORING_SETTINGS.cap,
   'scoring.floor': DEFAULT_SCORING_SETTINGS.floor,
   'scoring.partialStrength': DEFAULT_SCORING_SETTINGS.partialStrength,
+  'scoring.lensPartialStrength': DEFAULT_SCORING_SETTINGS.lensPartialStrength,
   'scoring.profileSeenMultiplier': DEFAULT_SCORING_SETTINGS.profileSeenMultiplier,
   'scoring.zeroScoreStrength': DEFAULT_SCORING_SETTINGS.zeroScoreStrength,
   'scoring.minClearForBand': DEFAULT_SCORING_SETTINGS.minClearForBand,
@@ -101,6 +103,12 @@ export function validateSettingValue(key: string, value: unknown): string | null
     case 'scoring.partialStrength':
       if (!isFiniteNumber(value) || value <= 0 || value > 1) {
         return 'scoring.partialStrength must be a finite number in (0, 1]';
+      }
+      return null;
+
+    case 'scoring.lensPartialStrength':
+      if (!isFiniteNumber(value) || value <= 0 || value > 1) {
+        return 'scoring.lensPartialStrength must be a finite number in (0, 1]';
       }
       return null;
 

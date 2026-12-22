@@ -45,6 +45,8 @@ export function resolveScoringSettings(overrides?: PartialScoringSettings): Scor
     cap: overrides.cap ?? DEFAULT_SCORING_SETTINGS.cap,
     floor: overrides.floor ?? DEFAULT_SCORING_SETTINGS.floor,
     partialStrength: overrides.partialStrength ?? DEFAULT_SCORING_SETTINGS.partialStrength,
+    lensPartialStrength:
+      overrides.lensPartialStrength ?? DEFAULT_SCORING_SETTINGS.lensPartialStrength,
     profileSeenMultiplier:
       overrides.profileSeenMultiplier ?? DEFAULT_SCORING_SETTINGS.profileSeenMultiplier,
     zeroScoreStrength: overrides.zeroScoreStrength ?? DEFAULT_SCORING_SETTINGS.zeroScoreStrength,
@@ -74,6 +76,7 @@ export function resolveScoringSettings(overrides?: PartialScoringSettings): Scor
   assertFiniteNumber(resolved.cap, 'settings.cap');
   assertFiniteNumber(resolved.floor, 'settings.floor');
   assertFiniteNumber(resolved.partialStrength, 'settings.partialStrength');
+  assertFiniteNumber(resolved.lensPartialStrength, 'settings.lensPartialStrength');
   assertFiniteNumber(resolved.profileSeenMultiplier, 'settings.profileSeenMultiplier');
   assertFiniteNumber(resolved.zeroScoreStrength, 'settings.zeroScoreStrength');
   assertFiniteNumber(resolved.minClearForBand, 'settings.minClearForBand');
@@ -118,9 +121,9 @@ function toValidDate(value: Date | string, name: string): Date {
 /**
  * Spec 1.3: Map a Lens answer code (1-5 or null) to an evidence event.
  * 1: Completely agree -> (100, 1.0)
- * 2: Somewhat agree -> (100, partialStrength)
+ * 2: Somewhat agree -> (100, lensPartialStrength)
  * 3: Unsure -> (null, 0) stored, no change
- * 4: Somewhat disagree -> (0, partialStrength)
+ * 4: Somewhat disagree -> (0, lensPartialStrength)
  * 5: Completely disagree -> (0, 1.0)
  * null/undefined: not answered -> null (no event)
  */
@@ -143,11 +146,11 @@ export function lensAnswerToEvent(
     case 1:
       return { target: 100, strength: 1 * roleMultiplier };
     case 2:
-      return { target: 100, strength: settings.partialStrength * roleMultiplier };
+      return { target: 100, strength: settings.lensPartialStrength * roleMultiplier };
     case 3:
       return { target: null, strength: 0 };
     case 4:
-      return { target: 0, strength: settings.partialStrength * roleMultiplier };
+      return { target: 0, strength: settings.lensPartialStrength * roleMultiplier };
     case 5:
       return { target: 0, strength: 1 * roleMultiplier };
     default:

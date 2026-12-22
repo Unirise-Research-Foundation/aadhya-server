@@ -73,6 +73,7 @@ export class SettingsService {
       cap: all['scoring.cap'],
       floor: all['scoring.floor'],
       partialStrength: all['scoring.partialStrength'],
+      lensPartialStrength: all['scoring.lensPartialStrength'],
       profileSeenMultiplier: all['scoring.profileSeenMultiplier'],
       zeroScoreStrength: all['scoring.zeroScoreStrength'],
       minClearForBand: all['scoring.minClearForBand'],

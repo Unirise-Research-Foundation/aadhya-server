@@ -6,12 +6,13 @@ Reference maths only. The server implementation lives in src/scoring/ and its un
 (src/scoring/*.spec.ts) assert the golden values in docs/scoring/BUILD_SPEC_scoring_roles_access.md 1.9.
 """
 RATE, START, CAP, FLOOR, MIN_CLEAR = 0.10, 50.0, 95.0, 5.0, 5
-LENS = {1: (100, 1.0), 2: (100, 0.5), 3: None, 4: (0, 0.5), 5: (0, 1.0)}   # answer code -> (target, strength)
+PARTIAL, LENS_PARTIAL = 0.5, 0.75         # observer score 2; Lens "somewhat" answers (codes 2 and 4)
+LENS = {1: (100, 1.0), 2: (100, LENS_PARTIAL), 3: None, 4: (0, LENS_PARTIAL), 5: (0, 1.0)}   # answer code -> (target, strength)
 
 
 def obs_event(score, role_weight):           # observer 0-3; role_weight None = intelligence not asked by the role
     if score == 3: return (100, 1.0)
-    if score == 2: return (100, 0.5)
+    if score == 2: return (100, PARTIAL)
     if score == 1: return None                # a glimpse: recorded, no change
     if score == 0: return (0, 0.5 * role_weight) if role_weight else None
 
