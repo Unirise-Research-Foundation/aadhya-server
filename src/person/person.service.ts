@@ -73,7 +73,8 @@ export class PersonService {
 
   async changeRole(personId: string, role: UserRole, adminId: string) {
     // Keeps at least one URF_ADMIN: nobody can remove their own admin role
-    if (personId === adminId) {
+    // (Postgres matches uuids in any letter case, so compare them that way)
+    if (personId.toLowerCase() === adminId.toLowerCase()) {
       throw new ForbiddenException('You cannot change your own role');
     }
 

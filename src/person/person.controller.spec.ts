@@ -91,6 +91,9 @@ describe('PersonController', () => {
       await expect(
         controller.changeRole('admin', { role: 'TEACHER' }, { id: 'admin' }),
       ).rejects.toThrow(ForbiddenException);
+      await expect(
+        controller.changeRole('ADMIN', { role: 'TEACHER' }, { id: 'admin' }),
+      ).rejects.toThrow(ForbiddenException);
       expect(mockPersonRepository.update).not.toHaveBeenCalled();
     });
 

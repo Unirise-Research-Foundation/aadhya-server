@@ -98,6 +98,7 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 
 - `GET /persons`, `POST /persons`, `PUT /persons/:personId`, `DELETE /persons/:personId`: `URF_ADMIN` only (`settings.edit`).
 - `PUT /persons/:personId/role`: Body `{ role }`, one of the six roles. `URF_ADMIN` only, whatever `role_permissions` says. Admins cannot change their own role. Use it to set accounts back to `FACILITATOR` after `1768500607000` turned them into `TEACHER`; that migration keeps no record of the old role.
+- `GET /v1/lens/instruments/:code` and `/v1/lens/assessments/*`: the ZERO_FLOOR_V1 questionnaire from the D1 branch. Starting one needs `lens.submit` for the student; afterwards only the person who started it or a `URF_ADMIN` can open it. Parents and students get bands only. Answers stay in `lens_assessments` and do not feed the shared scores.
 - `GET /persons/:personId`: Requires `plan.read` or self.
 - `GET /activities/intelligences/:personId`, `GET /activities/physical/:personId`: Require `score.history.read` or self. Under `EVIDENCE_STEP` they return `403` to non-admins, also for their own record.
 - `POST/PATCH/DELETE /activities/entity` and `POST/PATCH/DELETE /assessments`: `URF_ADMIN` only (`settings.edit`).
