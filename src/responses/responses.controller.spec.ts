@@ -1,0 +1,55 @@
+import { ResponsesController } from './responses.controller';
+import { ResponsesService } from './responses.service';
+
+describe('Answers about someone else', () => {
+  const rows = [
+    {
+      id: 'new',
+      kind: 'ANSWER',
+      observerId: 't1',
+      strength: 1,
+      metadata: {},
+      responseData: { optionValue: 1 },
+    },
+    {
+      id: 'old',
+      kind: 'ANSWER',
+      newScore: 55,
+      metadata: { answeredBy: 't1', scoreDelta: 5 },
+      responseData: { optionValue: 2 },
+    },
+    { id: 'student', kind: 'ANSWER', observerId: 's1', metadata: { answeredBy: 's1' } },
+  ];
+  const serviceFor = (model: string) =>
+    new ResponsesService(
+      { find: jest.fn(async () => rows) } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      { get: jest.fn(async () => model), hidesRawScoresFrom: jest.fn(async () => false) } as any,
+      {} as any,
+      {} as any,
+    );
+
+  it.each([
+    ['EVIDENCE_STEP', { id: 'new', kind: 'ANSWER', observerId: 't1', optionValue: 1 }],
+    ['LEGACY_SUM', { id: 'old', kind: 'ANSWER', optionValue: 2 }],
+  ])('lists only your own answers and no scores under %s', async (model, expected) => {
+    const { optionValue, ...rest } = expected;
+    await expect(
+      new ResponsesController(serviceFor(model)).getMyResponses({ id: 't1' }, 's1'),
+    ).resolves.toEqual([{ ...rest, responseData: { optionValue } }]);
+  });
+
+  it('gives no scores back to the person who answered about someone else', async () => {
+    const result = { scores: { musical: 55 }, domain: 'intelligence' };
+    const submit = (user: { id: string; role: string }, personId?: string) =>
+      new ResponsesController({ submitAnswer: jest.fn(async () => result) } as any).submitAnswer(
+        { activityId: 'a1', optionValue: 1, personId } as any,
+        user,
+      );
+    await expect(submit({ id: 'p1', role: 'PARENT' }, 's1')).resolves.not.toHaveProperty('scores');
+    await expect(submit({ id: 't1', role: 'TEACHER' }, 's1')).resolves.not.toHaveProperty('scores');
+    await expect(submit({ id: 's1', role: 'STUDENT' })).resolves.toEqual(result);
+  });
+});

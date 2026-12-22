@@ -14,7 +14,12 @@ export class AssessmentsService {
   ) {}
 
   async create(createAssessmentDto: CreateAssessmentDto): Promise<Assessment> {
-    const assessment = this.assessmentRepository.create(createAssessmentDto);
+    const assessment = this.assessmentRepository.create({
+      ...createAssessmentDto,
+      // Both columns are NOT NULL, and the form may leave them out
+      introduction: createAssessmentDto.introduction ?? '',
+      conclusion: createAssessmentDto.conclusion ?? '',
+    });
     return await this.assessmentRepository.save(assessment);
   }
 

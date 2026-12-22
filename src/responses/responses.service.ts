@@ -45,6 +45,8 @@ const SCORE_FIELDS = [
   'target',
   'strength',
   'setValue',
+  // Holds the score change of an edited answer
+  'metadata',
 ] as const;
 
 export interface SubmitAnswerOptions {
@@ -182,6 +184,14 @@ function resolveKeyForResponse(
   );
 }
 
+function withoutScores(row: Response): Partial<Response> {
+  const visible: Partial<Response> = { ...row };
+  for (const field of SCORE_FIELDS) {
+    delete visible[field];
+  }
+  return visible;
+}
+
 @Injectable()
 export class ResponsesService {
   private readonly logger = new Logger(ResponsesService.name);
@@ -296,13 +306,21 @@ export class ResponsesService {
     }
     return rows
       .filter((row) => row.kind === 'ANSWER' && viewer && row.observerId === viewer.id)
-      .map((row) => {
-        const visible: Partial<Response> = { ...row };
-        for (const field of SCORE_FIELDS) {
-          delete visible[field];
-        }
-        return visible;
-      });
+      .map(withoutScores);
+  }
+
+  /** The answers the viewer gave about someone else, without scores. */
+  async findOwnAnswersAbout(personId: string, viewerId: string): Promise<Partial<Response>[]> {
+    const rows = await this.findByPerson(personId);
+    // Old-scoring answers don't count under EVIDENCE_STEP, so they must not look answered there
+    const evidenceStep = (await this.settingsService.get('scoring.model')) === 'EVIDENCE_STEP';
+    return rows
+      .filter(
+        (row) =>
+          row.kind === 'ANSWER' &&
+          (evidenceStep ? row.observerId : row.metadata?.answeredBy) === viewerId,
+      )
+      .map(withoutScores);
   }
 
   async getPersonStats(
@@ -383,7 +401,13 @@ export class ResponsesService {
       );
     }
 
-    return this.submitAnswerLegacy(activityId, optionValue, personId, timeSpentSeconds);
+    return this.submitAnswerLegacy(
+      activityId,
+      optionValue,
+      personId,
+      timeSpentSeconds,
+      options?.observerId,
+    );
   }
 
   private async submitAnswerLegacy(
@@ -391,6 +415,7 @@ export class ResponsesService {
     optionValue: number,
     personId: string,
     timeSpentSeconds?: number,
+    answeredBy?: string | null,
   ): Promise<SubmitAnswerResult> {
     const activity = await this.activityRepository.findOne({
       where: { id: activityId },
@@ -459,6 +484,7 @@ export class ResponsesService {
         updated: true,
         oldScoreChange,
         scoreDelta,
+        answeredBy,
       };
 
       await this.responseRepository.save(existingResponse);
@@ -480,6 +506,7 @@ export class ResponsesService {
         timeSpentSeconds,
         metadata: {
           activityType: activity.type,
+          answeredBy,
         },
       });
     }

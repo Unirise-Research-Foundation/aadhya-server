@@ -60,9 +60,10 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 
 ### Responses
 
-- `POST /responses/submit-answer`: Submits an answer. Requires `lens.submit` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `PARENT` own child, `STUDENT` self only). Server derives `observerId` (`user.id`; admin delegation audited) and `respondentRole` (`STUDENT`, `TEACHER`, `PARENT`). Only `URF_ADMIN`, `TEACHER` and `FACILITATOR` may set `profileHidden`.
+- `POST /responses/submit-answer`: Submits an answer. Requires `lens.submit` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `PARENT` own child, `STUDENT` self only). Server derives `observerId` (`user.id`; admin delegation audited) and `respondentRole` (`STUDENT`, `TEACHER`, `PARENT`). Only `URF_ADMIN`, `TEACHER` and `FACILITATOR` may set `profileHidden`. Non-admins who answer about someone else get an acknowledgement without scores, under both models.
 - `GET /responses`, `GET /responses/person/:personId`, `GET /responses/person/:personId/stats`: Require `score.history.read` (`URF_ADMIN`) or self (`personId === user.id`).
-- `GET /responses/my-responses`, `GET /responses/my-stats`: Scoped to authenticated user id. Under `EVIDENCE_STEP`, non-admins get only the answers they gave themselves, without score fields. The routes above that allow self follow the same rule.
+- `GET /responses/my-responses`, `GET /responses/my-stats`: Scoped to authenticated user id. Under `EVIDENCE_STEP`, non-admins get only the answers they gave themselves, without score fields. The routes above that allow self follow the same rule. `my-responses?personId=` returns the answers the caller gave about that person, without scores, and requires `lens.submit` for them.
+- `GET /persons/my-children`: Students linked to the caller (`PARENT_CHILD` for `PARENT`, else `TEACHER_STUDENT` and the old `educator` type). `hasAccess` is false when the only link is an old `educator` one, which grants no access.
 - `POST /responses`, `GET /responses/:id`, `GET /responses/activity/:activityId`: `URF_ADMIN` only.
 
 ### Scoring and Settings

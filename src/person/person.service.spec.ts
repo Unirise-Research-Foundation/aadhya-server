@@ -67,9 +67,13 @@ describe('PersonService', () => {
     };
     // Linked both ways: listed once
     mockRelationshipsRepository.find.mockResolvedValue([
-      { relatedPerson: child },
-      { relatedPerson: child },
-      { relatedPerson: { ...child, id: 'child-2', deletedAt: new Date() } },
+      { relatedPerson: child, relationType: 'educator' },
+      { relatedPerson: child, relationType: 'TEACHER_STUDENT' },
+      { relatedPerson: { ...child, id: 'child-3' }, relationType: 'educator' },
+      {
+        relatedPerson: { ...child, id: 'child-2', deletedAt: new Date() },
+        relationType: 'TEACHER_STUDENT',
+      },
     ]);
 
     const children = await service.getMyChildren('teacher-1');
@@ -81,7 +85,19 @@ describe('PersonService', () => {
       },
       relations: ['relatedPerson'],
     });
-    expect(children).toHaveLength(1);
-    expect(children[0].id).toBe('child-1');
+    expect(children.map((c: any) => [c.id, c.hasAccess])).toEqual([
+      ['child-1', true],
+      ['child-3', false],
+    ]);
+  });
+
+  it('getMyChildren lists only PARENT_CHILD links for a parent', async () => {
+    mockRelationshipsRepository.find.mockResolvedValue([]);
+    await service.getMyChildren('parent-1', 'PARENT');
+    expect(mockRelationshipsRepository.find.mock.calls[0][0].where).toEqual({
+      personId: 'parent-1',
+      relationType: In(['PARENT_CHILD']),
+      deletedAt: IsNull(),
+    });
   });
 });

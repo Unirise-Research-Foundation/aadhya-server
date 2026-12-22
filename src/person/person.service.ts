@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Person } from '../entities/person.entity';
 import { Relationships } from '../entities/relationships.entity';
 import { In, IsNull, Repository } from 'typeorm';
-import type { UserRole } from '../access/access.constants';
+import { normalizeUserRole, type UserRole } from '../access/access.constants';
 import { CreatePersonDto } from './dto/create-person.dto';
 import { UpdatePersonDto } from './dto/update-person.dto';
 
@@ -105,12 +105,14 @@ export class PersonService {
     return successMsg;
   }
 
-  async getMyChildren(educatorId: string): Promise<any> {
+  async getMyChildren(personId: string, role?: string): Promise<any> {
     const relationships = await this.relationshipsRepository.find({
       where: {
-        personId: educatorId,
+        personId,
         // 'educator' links predate the access rules: listed, but they grant no access to scores
-        relationType: In(['TEACHER_STUDENT', 'educator']),
+        relationType: In(
+          normalizeUserRole(role) === 'PARENT' ? ['PARENT_CHILD'] : ['TEACHER_STUDENT', 'educator'],
+        ),
         deletedAt: IsNull(),
       },
       relations: ['relatedPerson'],
@@ -118,9 +120,13 @@ export class PersonService {
 
     // Keyed by id: a student can have both an old and a new link
     const students = new Map<string, Person>();
-    for (const { relatedPerson } of relationships) {
+    const withAccess = new Set<string>();
+    for (const { relatedPerson, relationType } of relationships) {
       if (relatedPerson && !relatedPerson.deletedAt) {
         students.set(relatedPerson.id, relatedPerson);
+        if (relationType !== 'educator') {
+          withAccess.add(relatedPerson.id);
+        }
       }
     }
     return [...students.values()].map((person) => ({
@@ -130,6 +136,7 @@ export class PersonService {
       yob: person.yob,
       role: person.role,
       createdAt: person.createdAt,
+      hasAccess: withAccess.has(person.id),
     }));
   }
 }

@@ -104,7 +104,11 @@ export class ResponsesController {
       },
     );
 
-    if (result.scoringModel === 'EVIDENCE_STEP' && callerRole !== 'URF_ADMIN') {
+    // Someone answering about another person never gets that person's scores back
+    if (
+      callerRole !== 'URF_ADMIN' &&
+      (result.scoringModel === 'EVIDENCE_STEP' || targetPersonId !== callerId)
+    ) {
       return {
         acknowledged: true,
         domain: result.domain,
@@ -134,8 +138,21 @@ export class ResponsesController {
 
   @Get('my-responses')
   @Version('1')
-  async getMyResponses(@CurrentUser() user: any) {
-    const rows = await this.responsesService.findByPerson(user.id ?? user.sub);
+  @UseGuards(PermissionsGuard)
+  @RequirePermission('lens.submit', {
+    allowSelf: true,
+    personIdSource: 'query',
+    defaultToSelfIfMissing: true,
+  })
+  async getMyResponses(
+    @CurrentUser() user: any,
+    @Query('personId', new ParseUUIDPipe({ optional: true })) personId?: string,
+  ) {
+    const callerId: string = user.id ?? user.sub;
+    if (personId && personId !== callerId) {
+      return await this.responsesService.findOwnAnswersAbout(personId, callerId);
+    }
+    const rows = await this.responsesService.findByPerson(callerId);
     return await this.responsesService.forViewer(rows, user);
   }
 

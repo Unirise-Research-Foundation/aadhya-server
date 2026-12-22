@@ -35,9 +35,9 @@ export class PersonController {
   @Get('my-children')
   @Version('1')
   @UseGuards(RolesGuard)
-  @Roles('TEACHER', 'FACILITATOR')
+  @Roles('TEACHER', 'FACILITATOR', 'PARENT')
   async getMyChildren(@CurrentUser() user: any) {
-    return this.personService.getMyChildren(user.id);
+    return this.personService.getMyChildren(user.id, user.role);
   }
 
   @Get()
