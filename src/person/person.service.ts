@@ -2,7 +2,7 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 import { InjectRepository } from '@nestjs/typeorm';
 import { Person } from '../entities/person.entity';
 import { Relationships } from '../entities/relationships.entity';
-import { IsNull, Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 import type { UserRole } from '../access/access.constants';
 import { CreatePersonDto } from './dto/create-person.dto';
 import { UpdatePersonDto } from './dto/update-person.dto';
@@ -109,23 +109,27 @@ export class PersonService {
     const relationships = await this.relationshipsRepository.find({
       where: {
         personId: educatorId,
-        relationType: 'educator',
+        // 'educator' links predate the access rules: listed, but they grant no access to scores
+        relationType: In(['TEACHER_STUDENT', 'educator']),
+        deletedAt: IsNull(),
       },
       relations: ['relatedPerson'],
     });
 
-    return relationships
-      .filter((r) => r.relatedPerson && !r.relatedPerson.deletedAt)
-      .map((r) => {
-        const person = r.relatedPerson!;
-        return {
-          id: person.id,
-          name: person.name,
-          username: person.username,
-          yob: person.yob,
-          role: person.role,
-          createdAt: person.createdAt,
-        };
-      });
+    // Keyed by id: a student can have both an old and a new link
+    const students = new Map<string, Person>();
+    for (const { relatedPerson } of relationships) {
+      if (relatedPerson && !relatedPerson.deletedAt) {
+        students.set(relatedPerson.id, relatedPerson);
+      }
+    }
+    return [...students.values()].map((person) => ({
+      id: person.id,
+      name: person.name,
+      username: person.username,
+      yob: person.yob,
+      role: person.role,
+      createdAt: person.createdAt,
+    }));
   }
 }
