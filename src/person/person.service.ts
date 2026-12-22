@@ -1,8 +1,9 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Person } from '../entities/person.entity';
 import { Relationships } from '../entities/relationships.entity';
 import { IsNull, Repository } from 'typeorm';
+import type { UserRole } from '../access/access.constants';
 import { CreatePersonDto } from './dto/create-person.dto';
 import { UpdatePersonDto } from './dto/update-person.dto';
 
@@ -68,6 +69,23 @@ export class PersonService {
     }
 
     return this.personRepository.save(person);
+  }
+
+  async changeRole(personId: string, role: UserRole, adminId: string) {
+    // Keeps at least one URF_ADMIN: nobody can remove their own admin role
+    if (personId === adminId) {
+      throw new ForbiddenException('You cannot change your own role');
+    }
+
+    const result = await this.personRepository.update(
+      { id: personId, deletedAt: IsNull() },
+      { role },
+    );
+    if (!result.affected) {
+      throw new NotFoundException(`Person with id ${personId} not found`);
+    }
+
+    return { id: personId, role };
   }
 
   async softDeletePerson(personId: string): Promise<any> {

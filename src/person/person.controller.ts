@@ -16,6 +16,7 @@ import {
 import { PersonService } from './person.service';
 import { CreatePersonDto } from './dto/create-person.dto';
 import { UpdatePersonDto } from './dto/update-person.dto';
+import { ChangeRoleDto } from './dto/change-role.dto';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
@@ -75,6 +76,18 @@ export class PersonController {
     @Body() updatePersonDto: UpdatePersonDto,
   ) {
     return this.personService.updatePerson(personId, updatePersonDto);
+  }
+
+  @Put(':personId/role')
+  @Version('1')
+  @UseGuards(RolesGuard)
+  @Roles('URF_ADMIN')
+  async changeRole(
+    @Param('personId', new ParseUUIDPipe()) personId: string,
+    @Body() dto: ChangeRoleDto,
+    @CurrentUser() user: any,
+  ) {
+    return this.personService.changeRole(personId, dto.role, user.id);
   }
 
   @Delete(':personId')
