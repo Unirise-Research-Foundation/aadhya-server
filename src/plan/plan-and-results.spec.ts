@@ -202,19 +202,21 @@ describe('E3: Lens results, Living Plan, and Employer consent-scoped rehearsal r
         ),
       ).rejects.toThrow(ForbiddenException);
 
-      // Linked TEACHER -> allowed; unlinked TEACHER, STUDENT, EMPLOYER -> 403
-      await expect(
-        guard.canActivate(
-          makeCtx(PlanController, PlanController.prototype.getLivingPlan, {
-            user: { id: TEACHER_LINKED_ID, role: 'TEACHER' },
-            params: { personId: STUDENT_ID },
-          }),
-        ),
-      ).resolves.toBe(true);
+      // Linked TEACHER and FACILITATOR -> allowed; unlinked ones, STUDENT, EMPLOYER -> 403
+      for (const role of ['TEACHER', 'FACILITATOR']) {
+        await expect(
+          guard.canActivate(
+            makeCtx(PlanController, PlanController.prototype.getLivingPlan, {
+              user: { id: TEACHER_LINKED_ID, role },
+              params: { personId: STUDENT_ID },
+            }),
+          ),
+        ).resolves.toBe(true);
+      }
 
       for (const denied of [
         { id: TEACHER_UNLINKED_ID, role: 'TEACHER' },
-        { id: TEACHER_LINKED_ID, role: 'FACILITATOR' },
+        { id: TEACHER_UNLINKED_ID, role: 'FACILITATOR' },
         { id: STUDENT_ID, role: 'STUDENT' },
         { id: EMPLOYER_ID, role: 'EMPLOYER' },
       ]) {

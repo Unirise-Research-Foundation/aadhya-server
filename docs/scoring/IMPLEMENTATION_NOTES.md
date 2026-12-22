@@ -56,7 +56,7 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 
 ### Living Plan
 
-- `GET /plan/:personId`: Read-only living plan. Requires `plan.read` (`URF_ADMIN` all, `TEACHER` own students, `PARENT` own child). Intelligence rows are the same as in `/lens/:personId/results`, so `PARENT` gets no numbers. Physical values stay `URF_ADMIN` only.
+- `GET /plan/:personId`: Read-only living plan. Requires `plan.read` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `PARENT` own child). Intelligence rows are the same as in `/lens/:personId/results`, so `PARENT` gets no numbers. Physical values stay `URF_ADMIN` only.
 
 ### Responses
 
@@ -79,7 +79,7 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 ### TwinWorks
 
 - `GET /twinworks/roles`, `GET /twinworks/supports`: Lists seeded roles and supports. Role minimums come from the setting `twinworks.physicalMinimums`, not from the seeded `roles.physicalMinimums` column. Authenticated users.
-- `POST /twinworks/rehearse` and `GET /twinworks/:personId/rehearsal`: Runs placement rehearsal and physical minimums check. Requires `rehearsal.read` (`URF_ADMIN` all, `TEACHER` own students, `EMPLOYER` only when `ConsentService.check(..., SHOWING_TO_EMPLOYERS)` allows). Uses confirmed score values only.
+- `POST /twinworks/rehearse` and `GET /twinworks/:personId/rehearsal`: Runs placement rehearsal and physical minimums check. Requires `rehearsal.read` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `EMPLOYER` only when `ConsentService.check(..., SHOWING_TO_EMPLOYERS)` allows). Uses confirmed score values only.
 
 ### Overrides
 
@@ -121,7 +121,7 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 | `scoring.respondentWeight`      | `{ TEACHER: 1, PARENT: 1, FACILITATOR: 1, STUDENT: 1 }` | each `[0.1, 2]` (all 4 roles required; `stepRate * max <= 1`; migration `1768500609000`)  |
 | `lens.requireAll64`             | `true`                                                  | boolean (applies in `LEGACY_SUM` only)                                                    |
 | `lens.viewDifferenceLimit`      | `30`                                                    | `(0, 100]`; two views this far apart set `viewsDiffer`                                    |
-| `access.facilitatorAsTeacher`   | `false`                                                 | boolean; `true` gives a `FACILITATOR` every `TEACHER` right                               |
+| `access.facilitatorAsTeacher`   | `false`                                                 | boolean; `true` makes a `FACILITATOR` act as `TEACHER`, which adds `override.request`     |
 | `twinworks.physicalMinimums`    | groups in `physical_minimums_draft.json`                | per group `{ roles, minimums }`; `vision` and `movement` only, `[0, 100]`, each role once |
 
 ## 5. Permissions Matrix
@@ -133,13 +133,13 @@ Stored in `role_permissions` (default deny on missing row, unknown role, or `NON
 | `lens.submit`          | `ALL`     | `OWN_STUDENTS` | `OWN_STUDENTS` | `OWN_CHILD` | `SELF`  | `NONE`           |
 | `session.observe`      | `ALL`     | `OWN_STUDENTS` | `OWN_STUDENTS` | `NONE`      | `NONE`  | `NONE`           |
 | `lens.read`            | `ALL`     | `OWN_STUDENTS` | `OWN_STUDENTS` | `OWN_CHILD` | `SELF`  | `NONE`           |
-| `plan.read`            | `ALL`     | `OWN_STUDENTS` | `NONE`         | `OWN_CHILD` | `NONE`  | `NONE`           |
+| `plan.read`            | `ALL`     | `OWN_STUDENTS` | `OWN_STUDENTS` | `OWN_CHILD` | `NONE`  | `NONE`           |
 | `score.history.read`   | `ALL`     | `NONE`         | `NONE`         | `NONE`      | `NONE`  | `NONE`           |
 | `override.request`     | `ALL`     | `OWN_STUDENTS` | `NONE`         | `NONE`      | `NONE`  | `NONE`           |
 | `override.apply.raise` | `ALL`     | `NONE`         | `NONE`         | `NONE`      | `NONE`  | `NONE`           |
 | `override.apply.lower` | `ALL`     | `NONE`         | `NONE`         | `NONE`      | `NONE`  | `NONE`           |
 | `settings.edit`        | `ALL`     | `NONE`         | `NONE`         | `NONE`      | `NONE`  | `NONE`           |
-| `rehearsal.read`       | `ALL`     | `OWN_STUDENTS` | `NONE`         | `NONE`      | `NONE`  | `CONSENT_SCOPED` |
+| `rehearsal.read`       | `ALL`     | `OWN_STUDENTS` | `OWN_STUDENTS` | `NONE`      | `NONE`  | `CONSENT_SCOPED` |
 | `fairness.read`        | `ALL`     | `NONE`         | `NONE`         | `NONE`      | `NONE`  | `NONE`           |
 
 Active link-type grants in `link_type_permissions`:

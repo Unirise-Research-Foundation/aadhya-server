@@ -105,17 +105,17 @@ export const DEFAULT_ROLE_PERMISSIONS: ReadonlyArray<RolePermissionSeedRow> = Ob
   { role: 'TEACHER', action: 'rehearsal.read', scope: 'OWN_STUDENTS' },
   { role: 'TEACHER', action: 'fairness.read', scope: 'NONE' },
 
-  // FACILITATOR: records answers and session notes, reads results (access.facilitatorAsTeacher widens this)
+  // FACILITATOR: like TEACHER for linked students, but no override requests (access.facilitatorAsTeacher adds them)
   { role: 'FACILITATOR', action: 'lens.submit', scope: 'OWN_STUDENTS' },
   { role: 'FACILITATOR', action: 'session.observe', scope: 'OWN_STUDENTS' },
   { role: 'FACILITATOR', action: 'lens.read', scope: 'OWN_STUDENTS' },
-  { role: 'FACILITATOR', action: 'plan.read', scope: 'NONE' },
+  { role: 'FACILITATOR', action: 'plan.read', scope: 'OWN_STUDENTS' },
   { role: 'FACILITATOR', action: 'score.history.read', scope: 'NONE' },
   { role: 'FACILITATOR', action: 'override.request', scope: 'NONE' },
   { role: 'FACILITATOR', action: 'override.apply.raise', scope: 'NONE' },
   { role: 'FACILITATOR', action: 'override.apply.lower', scope: 'NONE' },
   { role: 'FACILITATOR', action: 'settings.edit', scope: 'NONE' },
-  { role: 'FACILITATOR', action: 'rehearsal.read', scope: 'NONE' },
+  { role: 'FACILITATOR', action: 'rehearsal.read', scope: 'OWN_STUDENTS' },
   { role: 'FACILITATOR', action: 'fairness.read', scope: 'NONE' },
 
   // PARENT
