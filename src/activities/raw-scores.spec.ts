@@ -21,9 +21,9 @@ describe('Raw scores on the older routes', () => {
     scoreChange: 5,
   } as any;
   const teacherRow = { ...row, id: 'r2', observerId: 't1' };
-  const responsesFor = (model: string) =>
+  const responsesFor = (model: string, rows: any[] = [row]) =>
     new ResponsesService(
-      { find: jest.fn(async () => [row]) } as any,
+      { find: jest.fn(async () => rows) } as any,
       {} as any,
       {} as any,
       {} as any,
@@ -51,9 +51,44 @@ describe('Raw scores on the older routes', () => {
     await expect(
       controller.getPhysical('s1', { id: 'a1', role: 'URF_ADMIN' }),
     ).resolves.toBeDefined();
-    await expect(responsesFor('LEGACY_SUM').forViewer([row, teacherRow], student)).resolves.toEqual(
-      [row, teacherRow],
-    );
+    await expect(responsesFor('LEGACY_SUM').forViewer([row], student)).resolves.toEqual([row]);
+  });
+
+  it("leave only the student's own answers under LEGACY_SUM: no score changes, session notes or answers by others", async () => {
+    // As the old scoring stores them: the author is in metadata, and unknown for the oldest rows
+    const own = { ...row, observerId: null, metadata: { answeredBy: 's1' } };
+    const oldest = { ...own, id: 'r0', metadata: null };
+    const byTeacher = { ...own, id: 'r3', metadata: { answeredBy: 't1' } };
+    const session = {
+      ...row,
+      id: 'r4',
+      source: 'SESSION',
+      observerId: 't1',
+      metadata: { note: 'private note' },
+    };
+    const override = {
+      ...row,
+      id: 'r5',
+      kind: 'OVERRIDE',
+      source: 'OVERRIDE',
+      observerId: 'a1',
+      scoreChange: 30,
+      metadata: { reason: 'private reason' },
+    };
+    const rows = [own, oldest, byTeacher, session, override];
+    const service = responsesFor('LEGACY_SUM', rows);
+
+    for (const role of ['STUDENT', 'PARENT', 'TEACHER', 'FACILITATOR']) {
+      await expect(service.forViewer(rows, { id: 's1', role })).resolves.toEqual([own, oldest]);
+    }
+    await expect(service.getPersonStats('s1', 'STUDENT')).resolves.toMatchObject({
+      totalResponses: 2,
+      totalScoreGained: 10,
+    });
+    await expect(service.forViewer(rows, { id: 'a1', role: 'URF_ADMIN' })).resolves.toEqual(rows);
+    await expect(service.getPersonStats('s1', 'URF_ADMIN')).resolves.toMatchObject({
+      totalResponses: 5,
+    });
   });
 
   it('keep physical scores and new-method Lens answers from a student under LEGACY_SUM', async () => {

@@ -192,6 +192,12 @@ function resolveKeyForResponse(
   );
 }
 
+/** Session notes, score changes and Lens answers have a source; old-scoring answers do not. */
+function isOwnOldAnswer(row: Response, viewerId: string): boolean {
+  // The oldest rows do not say who answered, so they stay visible
+  return !row.source && (row.metadata?.answeredBy ?? viewerId) === viewerId;
+}
+
 function withoutScores(row: Response): Partial<Response> {
   const visible: Partial<Response> = { ...row };
   for (const field of SCORE_FIELDS) {
@@ -302,9 +308,9 @@ export class ResponsesService {
   }
 
   /**
-   * Under EVIDENCE_STEP a non-admin gets only the answers they gave themselves, without scores.
-   * Other people's answers would let a student work out the separate views. For the same reason
-   * LEGACY_SUM leaves out Lens answers stored for EVIDENCE_STEP. Physical scores are never sent.
+   * A non-admin gets only the answers they gave themselves, under both models: no answers by other
+   * people, session notes or reasons for score changes. EVIDENCE_STEP also leaves out the scores,
+   * and LEGACY_SUM the Lens answers stored for EVIDENCE_STEP. Physical scores are never sent.
    */
   async forViewer(
     rows: Response[],
@@ -315,7 +321,7 @@ export class ResponsesService {
         return rows;
       }
       return rows
-        .filter((row) => row.source !== 'LENS')
+        .filter((row) => viewer && isOwnOldAnswer(row, viewer.id))
         .map((row) => (row.domain === 'physical' ? withoutScores(row) : row));
     }
     return rows
@@ -345,12 +351,16 @@ export class ResponsesService {
     totalScoreGained?: number;
     averageTimeSpent: number;
   }> {
-    const responses = await this.responseRepository.find({
+    const rows = await this.responseRepository.find({
       where: { personId },
     });
+    const isAdmin = normalizeUserRole(viewerRole) === 'URF_ADMIN';
+    const hidesScores = await this.settingsService.hidesRawScoresFrom(viewerRole);
+    // Non-admins only read their own stats, so personId is the viewer
+    const responses =
+      isAdmin || hidesScores ? rows : rows.filter((row) => isOwnOldAnswer(row, personId));
 
     const totalResponses = responses.length;
-    const isAdmin = normalizeUserRole(viewerRole) === 'URF_ADMIN';
     const totalScoreGained = responses
       .filter((r) => isAdmin || r.domain !== 'physical')
       .reduce((sum, r) => sum + (r.scoreChange || 0), 0);
@@ -359,7 +369,7 @@ export class ResponsesService {
 
     return {
       totalResponses,
-      ...((await this.settingsService.hidesRawScoresFrom(viewerRole)) ? {} : { totalScoreGained }),
+      ...(hidesScores ? {} : { totalScoreGained }),
       averageTimeSpent,
     };
   }
