@@ -5,8 +5,8 @@ import { canSeeLensNumbers, normalizeUserRole } from '../access/access.constants
 import { filterActiveActivitiesForVersion } from '../activities/active-activities.helper';
 import {
   INTELLIGENCE_KEYS,
-  INTELLIGENCE_KEY_TO_ACTIVITY_ATTRIBUTE,
   INTELLIGENCE_KEY_TO_LENS_DOMAIN,
+  readOldScore,
   toLegacyIntelligenceKey,
   type IntelligenceKey,
   type LegacyIntelligenceKey,
@@ -170,11 +170,10 @@ export class LensService {
           })
         : [];
 
-    // Answers stored for EVIDENCE_STEP do not complete an old-method report
-    const counted =
-      scoringSettings.model === 'LEGACY_SUM'
-        ? responses.filter((r) => r.source !== 'LENS')
-        : responses;
+    // Each scoring method counts only its own answers; EVIDENCE_STEP stores them as LENS
+    const counted = responses.filter(
+      (r) => (r.source === 'LENS') === (scoringSettings.model === 'EVIDENCE_STEP'),
+    );
     const answeredIds = new Set<string>(
       counted.map((r) => r.activityId).filter((id): id is string => Boolean(id)),
     );
@@ -272,22 +271,15 @@ export class LensService {
 
     const intelligence = await this.intelligenceRepository.findOne({ where: { personId } });
     return INTELLIGENCE_KEYS.map((key) => {
-      const keys = keysFor(key);
-      const meta = intelligence?.meta?.[keys.legacyKey];
-      const score = Number(
-        intelligence?.data?.[keys.legacyKey] ??
-          intelligence?.data?.[INTELLIGENCE_KEY_TO_ACTIVITY_ATTRIBUTE[key]] ??
-          settings.start,
-      );
-      const clearCount12m = meta?.clearCount12m ?? 0;
-      const lastEvidenceAt = meta?.lastEvidenceAt ?? null;
+      const score = readOldScore(intelligence, key, settings.start);
+      // The old sums keep no count of clear answers; stored meta belongs to the new scoring
       return {
-        ...keys,
+        ...keysFor(key),
         score,
-        clearCount12m,
-        lastEvidenceAt,
-        band: meta?.band ?? getBand(score, clearCount12m, settings),
-        reCheckDue: meta?.reCheckDue ?? isReCheckDue(lastEvidenceAt, now, settings),
+        clearCount12m: 0,
+        lastEvidenceAt: null,
+        band: getBand(score, 0, settings),
+        reCheckDue: isReCheckDue(null, now, settings),
       };
     });
   }
@@ -373,10 +365,13 @@ export class LensService {
 
     const attributes = isUrfAdmin ? PHYSICAL_ATTRIBUTES : BANDED_PHYSICAL_ATTRIBUTES;
     const results = attributes.map((attribute): PhysicalResultEntry => {
-      const score = Number(physical?.data?.[attribute] ?? settings.start);
       // The old sums keep no count of clear answers, so they never earn a band.
       // shortcut: the count is from the last answer or recompute; replay the answers if it goes stale
       const meta = evidenceStep ? physical?.meta?.[attribute] : undefined;
+      // Without meta the number is an old sum, which the new scoring does not show.
+      // shortcut: both methods share this one number, so going back to the old scoring shows the new one
+      const stored = evidenceStep && !meta ? undefined : physical?.data?.[attribute];
+      const score = Number(stored ?? settings.start);
       const band = getBand(score, meta?.clearCount12m ?? 0, settings);
       const hideNumber = evidenceStep && band === 'UNDER_RESEARCH' && !isUrfAdmin;
       return {

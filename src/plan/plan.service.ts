@@ -1,7 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
-import { normalizeUserRole } from '../access/access.constants';
 import type { IntelligenceKey, LensDomainCode } from '../constants/intelligence.constants';
 import { PHYSICAL_ATTRIBUTES, type PhysicalAttributeKey } from '../constants/physical.constants';
 import { Person } from '../entities/person.entity';
@@ -58,7 +57,6 @@ export class PlanService {
       throw new NotFoundException(`Person with ID ${personId} not found`);
     }
 
-    const isUrfAdmin = normalizeUserRole(options?.viewerRole) === 'URF_ADMIN';
     const [{ scoringModel, results: intelligences }, physical, physicalResults] = await Promise.all(
       [
         this.lensService.getResults(personId, options),
@@ -92,9 +90,7 @@ export class PlanService {
         entry.bandLabel = result.bandLabel;
         entry.guidance = result.guidance;
       }
-      if (isUrfAdmin) {
-        entry.value = hasVal ? Number(raw) : null;
-      } else if (result?.score !== undefined) {
+      if (result?.score !== undefined) {
         entry.value = hasVal ? result.score : null;
       }
       return entry;

@@ -220,6 +220,17 @@ describe('E3: Lens results, Living Plan, and Employer consent-scoped rehearsal r
       expect(byKey.movement).toMatchObject({ score: 90, band: 'UNDER_RESEARCH' });
     });
 
+    it('does not show an old physical sum under EVIDENCE_STEP', async () => {
+      const { results } = await buildLensService('EVIDENCE_STEP', {
+        data: { vision: 65 },
+        meta: null,
+      } as unknown as Physical).getPhysicalResults(STUDENT_ID, { viewerRole: 'URF_ADMIN', now });
+      expect(results.find((r) => r.attribute === 'vision')).toMatchObject({
+        score: 50,
+        band: 'UNDER_RESEARCH',
+      });
+    });
+
     it.each(['TEACHER', 'FACILITATOR'])(
       'gives a %s number and band for the three banded attributes, but no number while under research',
       async (role) => {
@@ -349,6 +360,8 @@ describe('E3: Lens results, Living Plan, and Employer consent-scoped rehearsal r
       });
       expect(adminPlan.intelligences.find((i) => i.key === 'kin')?.score).toBe(77.3);
       expect(adminPlan.physical.find((p) => p.attribute === 'vision')?.value).toBe(80);
+      // An old sum: no answer counts under EVIDENCE_STEP yet
+      expect(adminPlan.physical.find((p) => p.attribute === 'movement')?.value).toBe(50);
     });
   });
 

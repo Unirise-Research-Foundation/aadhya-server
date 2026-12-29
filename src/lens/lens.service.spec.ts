@@ -175,6 +175,50 @@ describe('LensService & active-version question filtering', () => {
     expect(parentSpatial?.clearCount12m).toBeUndefined();
   });
 
+  it('does not count old answers as answered under EVIDENCE_STEP', async () => {
+    const activities = makeActivities(4);
+    const old = activities.map(
+      (a, i) => ({ id: `r-${i}`, activityId: a.id, kind: 'ANSWER', source: null }) as Response,
+    );
+    const read = (responses: Response[]) =>
+      buildService({ model: 'EVIDENCE_STEP', requireAll64: true, activities, responses }).getReport(
+        'p1',
+        { viewerRole: 'TEACHER' },
+      );
+
+    await expect(read(old)).resolves.toMatchObject({ answeredCount: 0, isComplete: false });
+    await expect(read([...old, { ...old[0], source: 'LENS' } as Response])).resolves.toMatchObject({
+      answeredCount: 1,
+      isComplete: false,
+    });
+  });
+
+  it('shows only old scores under LEGACY_SUM, not what the new scoring left behind', async () => {
+    const meta = {
+      clearCount12m: 8,
+      lastEvidenceAt: '2026-01-01T00:00:00Z',
+      band: 'GREEN',
+      reCheckDue: true,
+    };
+    const { results } = await buildService({
+      model: 'LEGACY_SUM',
+      requireAll64: false,
+      activities: [],
+      responses: [],
+      intelligence: {
+        personId: 'p1',
+        data: { MUSICAL: 90, musical: 55, SPATIAL: 85, LINGUISTIC: 72 },
+        meta: { MUSICAL: meta, SPATIAL: meta },
+      } as unknown as Intelligence,
+    }).getResults('p1', { viewerRole: 'TEACHER' });
+    const byKey = Object.fromEntries(results.map((r) => [r.key, r]));
+
+    expect(byKey.mus).toMatchObject({ score: 55, band: 'UNDER_RESEARCH', clearCount12m: 0 });
+    expect(byKey.spa).toMatchObject({ score: 50, band: 'UNDER_RESEARCH' });
+    // Changed by hand before such changes were written under the old name
+    expect(byKey.lin.score).toBe(72);
+  });
+
   it('filterActiveActivitiesForVersion returns only isActive rows up to activeVersion in displayOrder', () => {
     const rows = [
       { id: 'a1-v1', itemKey: 'K1', version: 1, isActive: false, metadata: { displayOrder: 1 } },
