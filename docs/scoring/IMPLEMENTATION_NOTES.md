@@ -82,7 +82,7 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 ### TwinWorks
 
 - `GET /twinworks/roles`, `GET /twinworks/supports`: Lists seeded roles and supports. Role minimums come from the setting `twinworks.physicalMinimums`, not from the seeded `roles.physicalMinimums` column. Authenticated users.
-- `POST /twinworks/rehearse` and `GET /twinworks/:personId/rehearsal`: Runs placement rehearsal and physical minimums check. Requires `rehearsal.read` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `EMPLOYER` only when `ConsentService.check(..., SHOWING_TO_EMPLOYERS)` allows). Uses confirmed score values only. Under `EVIDENCE_STEP` a physical score with too few clear answers for a band counts as missing (`UNDER_RESEARCH`). Intelligence scores with too few clear answers are still used: see open point 12. `EMPLOYER` gets the overall match, but no intelligence lines and no physical values, gaps, supports or hearing reasons.
+- `POST /twinworks/rehearse` and `GET /twinworks/:personId/rehearsal`: Runs placement rehearsal and physical minimums check. Requires `rehearsal.read` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `EMPLOYER` only when `ConsentService.check(..., SHOWING_TO_EMPLOYERS)` allows). Uses confirmed score values only. Under `EVIDENCE_STEP` a physical score with too few clear answers for a band counts as missing (`UNDER_RESEARCH`). The rehearsal is refused with `422` when any of the eight intelligences is `UNDER_RESEARCH` in the Lens results, also when a score was set by hand. The message is the same for everyone and does not say which one. `EMPLOYER` gets the overall match, but no intelligence lines and no physical values, gaps, supports or hearing reasons.
 
 ### Overrides
 
@@ -232,5 +232,5 @@ pnpm seed:access
 9. **Password hash exposure (Fixed):** `Person.password` now uses `@Column({ select: false })` so hashed passwords are excluded from queries by default, and `AuthService.login` opts in explicitly via `.addSelect('person.password')`.
 10. **Project O stub guard (Decided):** `ALLOW_STUBS_FOR_REAL_DATA` stays `false` until real Project O identity and consent services are live.
 11. **TwinWorks physical minimums (Editable):** `URF_ADMIN` edits `twinworks.physicalMinimums`; re-seeding roles does not overwrite it. `src/data/seed/physical_minimums_draft.json` values remain marked `draft: true` on rehearsal responses pending URF approval.
-12. **Rehearsals with too few answers (Open):** The match formula has no "not known yet" for an intelligence, so a rehearsal under `EVIDENCE_STEP` uses the score even when it has too few clear answers for a band. URF must choose: refuse the rehearsal, or show the match with a warning.
+12. **Rehearsals with too few answers (Decided, 30 Dec):** The match formula has no "not known yet" for an intelligence, so a rehearsal under `EVIDENCE_STEP` is refused until all eight have a band.
 12. **Trajectory threshold re-check (Note):** Re-check `heldWithin = 0.4` and the 8-point flag threshold with simulated terms after `scoring.model` switches to `EVIDENCE_STEP`.

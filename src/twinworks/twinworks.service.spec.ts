@@ -139,6 +139,9 @@ function createServiceHarness() {
     getPhysicalResults: jest.fn(
       async (): Promise<any> => ({ scoringModel: 'LEGACY_SUM', results: [] }),
     ),
+    getResults: jest.fn(async () => ({
+      results: INTELLIGENCE_KEYS.map((key) => ({ key, band: 'GREEN' })),
+    })),
   };
   const service = new TwinWorksService(
     roleRepo as any,
@@ -289,6 +292,42 @@ describe('TwinWorksService, DTO, and Controller (D1, D2, D3)', () => {
         value: null,
         status: 'UNDER_RESEARCH',
       });
+    });
+
+    it('refuses when an intelligence has too few answers, without saying which', async () => {
+      const { service, lensService, intelligences } = createServiceHarness();
+      const refusal = async (missing: string, viewerRole: string) => {
+        lensService.getPhysicalResults.mockResolvedValueOnce({
+          scoringModel: 'EVIDENCE_STEP',
+          results: [],
+        });
+        lensService.getResults.mockResolvedValueOnce({
+          results: INTELLIGENCE_KEYS.map((key) => ({
+            key,
+            band: key === missing ? 'UNDER_RESEARCH' : 'GREEN',
+          })),
+        });
+        const error = await service
+          .rehearse({ personId: P02_UUID, roleId: 'R01', supports: [] }, { viewerRole })
+          .catch((e) => e);
+        expect(error).toBeInstanceOf(UnprocessableEntityException);
+        return error.getResponse();
+      };
+
+      const answer = await refusal('spa', 'EMPLOYER');
+      expect(answer.message).toBe(
+        'This student does not have enough answers yet for a job rehearsal',
+      );
+      for (const key of INTELLIGENCE_KEYS) {
+        await expect(refusal(key, 'EMPLOYER')).resolves.toEqual(answer);
+      }
+      await expect(refusal('mus', 'TEACHER')).resolves.toEqual(answer);
+
+      // Nor does it differ when a score, or all of them, were never stored
+      delete intelligences[0].data.SPATIAL;
+      await expect(refusal('spa', 'EMPLOYER')).resolves.toEqual(answer);
+      intelligences.splice(0, 1);
+      await expect(refusal('spa', 'EMPLOYER')).resolves.toEqual(answer);
     });
 
     it('uses the minimums in the setting, not the copy on the role row', async () => {

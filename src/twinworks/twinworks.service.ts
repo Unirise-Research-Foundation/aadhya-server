@@ -131,6 +131,19 @@ export class TwinWorksService {
       }
     }
 
+    const physicalResults = await this.lensService.getPhysicalResults(dto.personId, {
+      viewerRole: 'URF_ADMIN',
+    });
+    if (physicalResults.scoringModel === 'EVIDENCE_STEP') {
+      const { results } = await this.lensService.getResults(dto.personId);
+      // Every role uses all eight. The text never says which is missing: employers read it too
+      if (results.some(({ band }) => band === 'UNDER_RESEARCH')) {
+        throw new UnprocessableEntityException(
+          'This student does not have enough answers yet for a job rehearsal',
+        );
+      }
+    }
+
     const intelligence = await this.intelligenceRepository.findOne({
       where: { personId: dto.personId },
     });
@@ -148,10 +161,7 @@ export class TwinWorksService {
       throw new UnprocessableEntityException(detail);
     }
 
-    // Under the new scoring, a physical score without enough answers for a band is not known yet
-    const physicalResults = await this.lensService.getPhysicalResults(dto.personId, {
-      viewerRole: 'URF_ADMIN',
-    });
+    // A physical score without enough answers for a band is not known yet
     const physicalData =
       physicalResults.scoringModel === 'EVIDENCE_STEP'
         ? Object.fromEntries(
