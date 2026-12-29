@@ -1,5 +1,5 @@
 import { Reflector } from '@nestjs/core';
-import type { ExecutionContext } from '@nestjs/common';
+import { ConflictException, type ExecutionContext } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import { RolesGuard } from '../auth/roles.guard';
 import { Intelligence } from '../entities/intelligence.entity';
@@ -327,6 +327,26 @@ describe('ScoringRecomputeService & ScoringController', () => {
     expect(result.intelligence.data.MUSICAL).toBeCloseTo(expected, 10);
     expect(result.intelligence.meta.MUSICAL.clearCount12m).toBe(4);
     expect(result.intelligence.meta.MUSICAL.band).toBe('UNDER_RESEARCH');
+  });
+
+  it('refuses to recompute one or all people while the old scoring is on, and touches no data', async () => {
+    const dataSource = { transaction: jest.fn(), getRepository: jest.fn() };
+    const controller = new ScoringController(
+      new ScoringRecomputeService(
+        dataSource as unknown as DataSource,
+        {
+          getScoringSettings: jest.fn(async () => ({
+            ...DEFAULT_SCORING_SETTINGS,
+            model: 'LEGACY_SUM' as const,
+          })),
+        } as unknown as SettingsService,
+      ),
+    );
+
+    await expect(controller.recomputePerson('person-1')).rejects.toThrow(ConflictException);
+    await expect(controller.recomputeAll()).rejects.toThrow(/EVIDENCE_STEP/);
+    expect(dataSource.transaction).not.toHaveBeenCalled();
+    expect(dataSource.getRepository).not.toHaveBeenCalled();
   });
 
   it('restricts ScoringController endpoints to URF_ADMIN via RolesGuard', () => {

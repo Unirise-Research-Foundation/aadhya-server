@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
 import {
   INTELLIGENCE_KEYS,
@@ -355,8 +355,19 @@ export class ScoringRecomputeService {
     return { data: nextIntelData, meta: nextIntelMeta };
   }
 
-  async recomputePerson(personId: string, now: Date = new Date()): Promise<RecomputePersonResult> {
+  /** A recompute replaces the old sums, so it must not run while they are still in use. */
+  private async getEvidenceStepSettings(): Promise<ScoringSettings> {
     const settings = await this.settingsService.getScoringSettings();
+    if (settings.model !== 'EVIDENCE_STEP') {
+      throw new ConflictException(
+        'Scores were not recomputed: set scoring.model to EVIDENCE_STEP first. No data was changed.',
+      );
+    }
+    return settings;
+  }
+
+  async recomputePerson(personId: string, now: Date = new Date()): Promise<RecomputePersonResult> {
+    const settings = await this.getEvidenceStepSettings();
 
     return this.dataSource.transaction(async (manager) => {
       const personRepo = manager.getRepository(Person);
@@ -466,6 +477,7 @@ export class ScoringRecomputeService {
   }
 
   async recomputeAll(now: Date = new Date()): Promise<RecomputeAllResult> {
+    await this.getEvidenceStepSettings();
     const people = await this.dataSource.getRepository(Person).find({ select: ['id'] });
     const personIds: string[] = [];
 
