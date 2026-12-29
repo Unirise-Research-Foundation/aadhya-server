@@ -84,6 +84,7 @@ function createOverridesHarness(model: 'LEGACY_SUM' | 'EVIDENCE_STEP' = 'EVIDENC
     findOne: jest.fn(
       async ({ where }: any) => db.intelligences.find((i) => i.personId === where.personId) ?? null,
     ),
+    create: jest.fn((data: Partial<Intelligence>) => ({ ...data }) as Intelligence),
     save: jest.fn(async (entity: Intelligence) => {
       const idx = db.intelligences.findIndex((i) => i.personId === entity.personId);
       if (idx >= 0) db.intelligences[idx] = entity;
@@ -499,6 +500,27 @@ describe('OverridesService workflow (E2: raise, lower, dual-admin confirm, doubl
     const applied = await service.apply(req.id, { id: ADMIN_1_ID, role: 'URF_ADMIN' });
     expect(applied).toMatchObject({ currentValue: 85, status: 'CONFIRM_NEEDED' });
     expect(db.responses).toHaveLength(0);
+  });
+
+  it('writes the change under the old name too while the old scoring is on', async () => {
+    const { db, service } = createOverridesHarness('LEGACY_SUM');
+    // SPATIAL is left over from the new scoring; people see 55
+    db.intelligences[0].data = { SPATIAL: 90, spatial: 55, musical: 61 };
+    const raise = async () => {
+      const req = await service.createRequest(
+        { personId: STUDENT_ID, intelligence: 'spa', requestedValue: 80, reason: 'Check' },
+        TEACHER_ID,
+      );
+      return service.apply(req.id, { id: ADMIN_1_ID, role: 'URF_ADMIN' });
+    };
+    expect(await raise()).toMatchObject({ currentValue: 55, status: 'APPLIED' });
+    expect(db.intelligences[0].data).toEqual({ SPATIAL: 80, spatial: 80, musical: 61 });
+
+    // Without a score record, the other scores start under the old names, where old answers go
+    db.intelligences.length = 0;
+    await raise();
+    expect(db.intelligences[0].data).toMatchObject({ spatial: 80, musical: 50 });
+    expect(db.intelligences[0].data).not.toHaveProperty('SPATIAL');
   });
 
   it('supports rejecting PENDING or CONFIRM_NEEDED requests and prevents rejecting APPLIED requests', async () => {

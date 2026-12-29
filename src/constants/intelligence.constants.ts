@@ -130,3 +130,23 @@ export function toLegacyIntelligenceKey(key: IntelligenceKey): LegacyIntelligenc
 export function lensDomainToIntelligenceKey(code: LensDomainCode): IntelligenceKey {
   return LENS_DOMAIN_TO_INTELLIGENCE_KEY[code];
 }
+
+/**
+ * The score the old scoring (LEGACY_SUM) shows. Old answers use the lowercase name. The uppercase
+ * name counts only without meta: then an earlier change by hand wrote it, not the new scoring.
+ */
+export function readOldScore(
+  record:
+    | { data?: Record<string, number> | null; meta?: Record<string, unknown> | null }
+    | null
+    | undefined,
+  key: IntelligenceKey,
+  start: number,
+): number {
+  const legacyKey = toLegacyIntelligenceKey(key);
+  return Number(
+    record?.data?.[INTELLIGENCE_KEY_TO_ACTIVITY_ATTRIBUTE[key]] ??
+      (record?.meta?.[legacyKey] ? undefined : record?.data?.[legacyKey]) ??
+      start,
+  );
+}

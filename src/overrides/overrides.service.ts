@@ -9,7 +9,8 @@ import { DataSource, type EntityManager } from 'typeorm';
 import { AccessService } from '../access/access.service';
 import {
   INTELLIGENCE_KEYS,
-  toActivityAttributeKey,
+  INTELLIGENCE_KEY_TO_ACTIVITY_ATTRIBUTE,
+  readOldScore,
   toIntelligenceKey,
   toLegacyIntelligenceKey,
   type IntelligenceKey,
@@ -118,14 +119,10 @@ export class OverridesService {
       .setLock('pessimistic_write')
       .where('score.personId = :personId', { personId })
       .getOne();
-    const stored = Number(
-      intelligence?.data?.[toLegacyIntelligenceKey(key)] ??
-        intelligence?.data?.[toActivityAttributeKey(key)] ??
-        settings.start,
-    );
     if (settings.model !== 'EVIDENCE_STEP') {
-      return stored;
+      return readOldScore(intelligence, key, settings.start);
     }
+    const stored = Number(intelligence?.data?.[toLegacyIntelligenceKey(key)] ?? settings.start);
     // Raise or lower is judged against the average people see, not the stored running score
     const responses = await manager.getRepository(Response).find({
       where: { personId },
@@ -239,7 +236,7 @@ export class OverridesService {
       if (!intel) {
         const initialData: Record<string, number> = {};
         for (const k of INTELLIGENCE_KEYS) {
-          initialData[toLegacyIntelligenceKey(k)] = settings.start;
+          initialData[INTELLIGENCE_KEY_TO_ACTIVITY_ATTRIBUTE[k]] = settings.start;
         }
         intel = intelligenceRepo.create({
           personId: overrideRequest.personId,
@@ -247,9 +244,12 @@ export class OverridesService {
           meta: null,
         });
       }
+      // Old answers go on from the lowercase name. Rehearsals read the uppercase one first, so keep
+      // it equal where it exists, but do not create it: later old answers would not move it.
       intel.data = {
         ...(intel.data ?? {}),
-        [legacyKey]: clampedValue,
+        [INTELLIGENCE_KEY_TO_ACTIVITY_ATTRIBUTE[overrideRequest.intelligence]]: clampedValue,
+        ...(intel.data?.[legacyKey] === undefined ? {} : { [legacyKey]: clampedValue }),
       };
       await intelligenceRepo.save(intel);
     }
