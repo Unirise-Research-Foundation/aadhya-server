@@ -51,9 +51,9 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 ### Lens
 
 - `GET /lens/questions`: Returns active Lens statements for the current `activeVersion`. Authenticated users.
-- `GET /lens/:personId/report`: Returns full Lens report. Requires `lens.read` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `PARENT` own child, `STUDENT` self). `PARENT` and `STUDENT` get no numbers or answer counts. Enforces all-64 completion (`422`) when `scoring.model = LEGACY_SUM` and `lens.requireAll64 = true`.
+- `GET /lens/:personId/report`: Returns full Lens report. Requires `lens.read` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `PARENT` own child, `STUDENT` self). `PARENT` and `STUDENT` get no numbers or answer counts. Enforces all-64 completion (`422`) when `scoring.model = LEGACY_SUM` and `lens.requireAll64 = true`. Only answers of the scoring method that is on count as answered; no answers are deleted. Under `LEGACY_SUM`, scores and bands left by the new scoring are not shown.
 - `GET /lens/:personId/results`: Returns per-intelligence `{ band, bandLabel, guidance, top3, reCheckDue }`. Requires `lens.read`. `URF_ADMIN`, `TEACHER` and `FACILITATOR` also get `score`, `views` and `viewsDiffer` (see section 6a). `PARENT` and `STUDENT` get the band only. Under `EVIDENCE_STEP`, `UNDER_RESEARCH` rows never expose a number to non-admins.
-- `GET /lens/:personId/physical`: Returns `{ attribute, band, bandLabel, guidance, reCheckDue }` for `vision`, `hearing` and `movement`, with the Lens band limits (`scoring.bands`). Requires `lens.read`, so `EMPLOYER` gets `403`. `URF_ADMIN` gets all seven attributes. `URF_ADMIN`, `TEACHER` and `FACILITATOR` also get `score`; for `PARENT` and `STUDENT` the key is left out. Under `LEGACY_SUM` every band is `UNDER_RESEARCH`, because the old sums do not count clear answers.
+- `GET /lens/:personId/physical`: Returns `{ attribute, band, bandLabel, guidance, reCheckDue }` for `vision`, `hearing` and `movement`, with the Lens band limits (`scoring.bands`). Requires `lens.read`, so `EMPLOYER` gets `403`. `URF_ADMIN` gets all seven attributes. `URF_ADMIN`, `TEACHER` and `FACILITATOR` also get `score`; for `PARENT` and `STUDENT` the key is left out. Under `LEGACY_SUM` every band is `UNDER_RESEARCH`, because the old sums do not count clear answers. Under `EVIDENCE_STEP` an attribute with only an old sum shows the start score. Both methods share one stored number, so after new physical answers a return to `LEGACY_SUM` shows the new number.
 
 ### Living Plan
 
@@ -88,7 +88,7 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 
 - `POST /overrides`: Creates a `PENDING` override request (reason required). Requires `override.request` (`URF_ADMIN` all, `TEACHER` own students). Never changes scores directly. Under `EVIDENCE_STEP`, `currentValue` is returned to `URF_ADMIN` only.
 - `GET /overrides/person/:personId`: Lists override requests for a student. Requires `override.request`.
-- `POST /overrides/:id/apply`: `URF_ADMIN` only. Body `{ password }`: the admin's own password, wrong password returns `403`. Raises immediately move to `APPLIED`, write a `responses` row with `kind = OVERRIDE` and `setValue`, and recompute. Lowers move to `CONFIRM_NEEDED` without touching scores. Raise or lower is decided from the score at that moment, which is saved as `currentValue`. Double-apply returns `409`.
+- `POST /overrides/:id/apply`: `URF_ADMIN` only. Body `{ password }`: the admin's own password, wrong password returns `403`. Raises immediately move to `APPLIED`, write a `responses` row with `kind = OVERRIDE` and `setValue`, and recompute. Under `LEGACY_SUM` the change is written under the lowercase score name, where old answers go on from it, and under the uppercase name if that exists. Lowers move to `CONFIRM_NEEDED` without touching scores. Raise or lower is decided from the score at that moment, which is saved as `currentValue`. Double-apply returns `409`.
 - `POST /overrides/:id/confirm`: `URF_ADMIN` only (`override.apply.lower`). Needs `{ password }` like `apply`. Must be a different `URF_ADMIN` than `appliedBy` (same admin returns `403`). Reads the current score again, writes the `OVERRIDE` row, recomputes, and sets `APPLIED`. Double-confirm returns `409`.
 - `POST /overrides/:id/reject`: `URF_ADMIN` only. Rejects `PENDING` or `CONFIRM_NEEDED` requests without changing scores.
 
@@ -162,8 +162,8 @@ Active link-type grants in `link_type_permissions`:
 4. Under `EVIDENCE_STEP`, the service opens a database transaction and locks the person's `intelligence` (or `physical`) row with `SELECT ... FOR UPDATE`.
 5. The service finds an open `visits` row for `(personId, assessmentId)` or opens a new visit capturing `scoreAtVisitStart`. Lens visits auto-close when all active statements are answered or after 24 hours of inactivity. Session visits group by `(personId, sessionDate, observerId)`.
 6. The answer maps to an evidence event `(target, strength)` via `lensAnswerToEvent` or `observationToEvent` and is written to `responses` (`kind = ANSWER`).
-7. The service computes the order-independent visit batch from `scoreAtVisitStart` (`applyBatch`) and updates `intelligence.data` and `intelligence.meta` (`clearCount12m`, `lastEvidenceAt`, `band`, `reCheckDue`).
-8. Confirmed admin overrides insert a `responses` row with `kind = OVERRIDE` and `setValue`, then fold all visits and override resets in `(visitDate, visitId)` order via `ScoringRecomputeService`.
+7. The service computes the order-independent visit batch from `scoreAtVisitStart` (`applyBatch`) and updates `intelligence.data` and `intelligence.meta` (`clearCount12m`, `lastEvidenceAt`, `band`, `reCheckDue`). In one visit each person has one answer per statement: a changed answer replaces only their own. If an override, session or other visit changed the score since the visit opened, the score is replayed from all stored evidence instead.
+8. Confirmed admin overrides insert a `responses` row with `kind = OVERRIDE` and `setValue`, then fold all visits and override resets in `(visitDate, visitId)` order via `ScoringRecomputeService`. Answers given after an override in the same visit are applied after it.
 
 ## 6a. Separate Views (`EVIDENCE_STEP` only)
 
