@@ -35,7 +35,7 @@ const rawPhysicalDraft = JSON.parse(
   readFileSync(join(process.cwd(), 'src/data/seed/physical_minimums_draft.json'), 'utf8'),
 );
 
-function createOverridesHarness() {
+function createOverridesHarness(model: 'LEGACY_SUM' | 'EVIDENCE_STEP' = 'EVIDENCE_STEP') {
   const initialIntelData: Record<string, number> = {};
   for (const key of INTELLIGENCE_KEYS) {
     initialIntelData[toLegacyIntelligenceKey(key)] = 70;
@@ -207,7 +207,7 @@ function createOverridesHarness() {
     ),
     getScoringSettings: jest.fn(async () => ({
       ...DEFAULT_SCORING_SETTINGS,
-      model: 'EVIDENCE_STEP' as const,
+      model,
     })),
   } as unknown as SettingsService;
 
@@ -439,6 +439,66 @@ describe('OverridesService workflow (E2: raise, lower, dual-admin confirm, doubl
       ConflictException,
     );
     expect(db.responses).toHaveLength(1);
+  });
+
+  it('needs a second URF_ADMIN when the score rose above the requested value after the request', async () => {
+    const { db, service } = createOverridesHarness();
+    const req = await service.createRequest(
+      { personId: STUDENT_ID, intelligence: 'mus', requestedValue: 75, reason: 'Check' },
+      TEACHER_ID,
+    );
+    expect(req.currentValue).toBe(70);
+    db.responses.push(
+      ...lensAnswers('TEACHER', TEACHER_ID, 'mus', [1, 1, 1, 1, 1, 1, 2, 2]).map((r) => ({
+        ...r,
+        personId: STUDENT_ID,
+      })),
+    );
+    const answers = db.responses.length;
+
+    const applied = await service.apply(req.id, { id: ADMIN_1_ID, role: 'URF_ADMIN' });
+    expect(applied.status).toBe('CONFIRM_NEEDED');
+    expect(applied.currentValue).toBe(77.3);
+    expect(db.responses).toHaveLength(answers);
+
+    await service.confirm(req.id, { id: ADMIN_2_ID, role: 'URF_ADMIN' });
+    expect(db.responses.at(-1)).toMatchObject({
+      kind: 'OVERRIDE',
+      previousScore: 77.3,
+      metadata: { direction: 'LOWER' },
+    });
+  });
+
+  it('checks the score again at confirm', async () => {
+    const { db, service, lockCalls } = createOverridesHarness();
+    const req = await service.createRequest(
+      { personId: STUDENT_ID, intelligence: 'spa', requestedValue: 60, reason: 'Check' },
+      TEACHER_ID,
+    );
+    await service.apply(req.id, { id: ADMIN_1_ID, role: 'URF_ADMIN' });
+
+    db.intelligences[0].data.SPATIAL = 60;
+    await expect(service.confirm(req.id, { id: ADMIN_2_ID, role: 'URF_ADMIN' })).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(db.responses).toHaveLength(0);
+
+    db.intelligences[0].data.SPATIAL = 55;
+    await service.confirm(req.id, { id: ADMIN_2_ID, role: 'URF_ADMIN' });
+    expect(db.responses[0]).toMatchObject({ previousScore: 55, metadata: { direction: 'RAISE' } });
+    expect(lockCalls.some((l) => l.entity === Intelligence)).toBe(true);
+  });
+
+  it('reads the current score under its old name while the old scoring is on', async () => {
+    const { db, service } = createOverridesHarness('LEGACY_SUM');
+    db.intelligences[0].data = { spatial: 85 };
+    const req = await service.createRequest(
+      { personId: STUDENT_ID, intelligence: 'spa', requestedValue: 60, reason: 'Check' },
+      TEACHER_ID,
+    );
+    const applied = await service.apply(req.id, { id: ADMIN_1_ID, role: 'URF_ADMIN' });
+    expect(applied).toMatchObject({ currentValue: 85, status: 'CONFIRM_NEEDED' });
+    expect(db.responses).toHaveLength(0);
   });
 
   it('supports rejecting PENDING or CONFIRM_NEEDED requests and prevents rejecting APPLIED requests', async () => {

@@ -9,8 +9,10 @@ import { DataSource, type EntityManager } from 'typeorm';
 import { AccessService } from '../access/access.service';
 import {
   INTELLIGENCE_KEYS,
+  toActivityAttributeKey,
   toIntelligenceKey,
   toLegacyIntelligenceKey,
+  type IntelligenceKey,
 } from '../constants/intelligence.constants';
 import { Intelligence } from '../entities/intelligence.entity';
 import { OverrideRequest } from '../entities/override-request.entity';
@@ -60,11 +62,8 @@ export class OverridesService {
       );
     }
 
-    const viewDifferenceLimit = await this.settingsService.get('lens.viewDifferenceLimit');
-
     return this.dataSource.transaction(async (manager) => {
       const personRepo = manager.getRepository(Person);
-      const intelligenceRepo = manager.getRepository(Intelligence);
       const overrideRepo = manager.getRepository(OverrideRequest);
 
       const person = await personRepo.findOne({ where: { id: dto.personId } });
@@ -72,20 +71,13 @@ export class OverridesService {
         throw new NotFoundException(`Person with ID ${dto.personId} not found`);
       }
 
-      const intelligence = await intelligenceRepo.findOne({
-        where: { personId: dto.personId },
-      });
-      const legacyKey = toLegacyIntelligenceKey(intelligenceKey);
-      let currentValue = Number(intelligence?.data?.[legacyKey] ?? settings.start);
-      if (settings.model === 'EVIDENCE_STEP') {
-        // Raise or lower is judged against the average people see, not the stored running score
-        const responses = await manager.getRepository(Response).find({
-          where: { personId: dto.personId },
-          relations: ['activity', 'visit'],
-        });
-        const shown = buildLensViews(responses, settings, viewDifferenceLimit, now);
-        currentValue = shown[intelligenceKey].average ?? currentValue;
-      }
+      const currentValue = await this.readCurrentValue(
+        manager,
+        dto.personId,
+        intelligenceKey,
+        settings,
+        now,
+      );
 
       if (dto.requestedValue === currentValue) {
         throw new BadRequestException('requestedValue must differ from currentValue');
@@ -111,6 +103,57 @@ export class OverridesService {
 
       return overrideRepo.save(entity);
     });
+  }
+
+  /** The score people see now. Locks the score row, so answers cannot change it before we decide. */
+  private async readCurrentValue(
+    manager: EntityManager,
+    personId: string,
+    key: IntelligenceKey,
+    settings: ScoringSettings,
+    now: Date,
+  ): Promise<number> {
+    const intelligence = await manager
+      .createQueryBuilder(Intelligence, 'score')
+      .setLock('pessimistic_write')
+      .where('score.personId = :personId', { personId })
+      .getOne();
+    const stored = Number(
+      intelligence?.data?.[toLegacyIntelligenceKey(key)] ??
+        intelligence?.data?.[toActivityAttributeKey(key)] ??
+        settings.start,
+    );
+    if (settings.model !== 'EVIDENCE_STEP') {
+      return stored;
+    }
+    // Raise or lower is judged against the average people see, not the stored running score
+    const responses = await manager.getRepository(Response).find({
+      where: { personId },
+      relations: ['activity', 'visit'],
+    });
+    const limit = await this.settingsService.get('lens.viewDifferenceLimit');
+    return buildLensViews(responses, settings, limit, now)[key].average ?? stored;
+  }
+
+  /** The score may have changed since the request, so compare with the score now. */
+  private async refreshDirection(
+    manager: EntityManager,
+    override: OverrideRequest,
+    settings: ScoringSettings,
+    now: Date,
+  ): Promise<'RAISE' | 'LOWER'> {
+    override.currentValue = await this.readCurrentValue(
+      manager,
+      override.personId,
+      override.intelligence,
+      settings,
+      now,
+    );
+    const requestedValue = Number(override.requestedValue);
+    if (requestedValue === override.currentValue) {
+      throw new BadRequestException('requestedValue must differ from currentValue');
+    }
+    return requestedValue > override.currentValue ? 'RAISE' : 'LOWER';
   }
 
   private async lockOverrideRequest(
@@ -231,13 +274,7 @@ export class OverridesService {
         );
       }
 
-      const isRaise = Number(override.requestedValue) > Number(override.currentValue);
-      const isLower = Number(override.requestedValue) < Number(override.currentValue);
-
-      if (!isRaise && !isLower) {
-        throw new BadRequestException('requestedValue must differ from currentValue');
-      }
-
+      const isRaise = (await this.refreshDirection(manager, override, settings, now)) === 'RAISE';
       const requiredAction = isRaise ? 'override.apply.raise' : 'override.apply.lower';
       const decision = await this.accessService.checkAccess({
         userId: adminUser.id,
@@ -315,6 +352,8 @@ export class OverridesService {
         );
       }
 
+      const direction = await this.refreshDirection(manager, override, settings, now);
+
       override.status = 'APPLIED';
       override.confirmedBy = adminUser.id;
       override.confirmedAt = now;
@@ -325,7 +364,7 @@ export class OverridesService {
         settings,
         now,
         {
-          direction: 'LOWER',
+          direction,
           appliedBy: override.appliedBy,
           confirmedBy: adminUser.id,
         },
