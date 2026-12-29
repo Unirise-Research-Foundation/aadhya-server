@@ -64,14 +64,14 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 - `POST /responses/submit-answer`: Submits an answer. Requires `lens.submit` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `PARENT` own child, `STUDENT` self only). Server derives `observerId` (`user.id`; admin delegation audited) and `respondentRole` (`STUDENT`, `TEACHER`, `PARENT`). Only `URF_ADMIN`, `TEACHER` and `FACILITATOR` may set `profileHidden`. Non-admins who answer about someone else get an acknowledgement without scores, under both models. So do non-admins who answer a physical question about themselves.
   - Optional body field `scoringModel: 'EVIDENCE_STEP'`, sent by the Lens page: stores the answer and its visit for the new scoring while `scoring.model` is still `LEGACY_SUM`. The old scores do not change and the reply has `scoresUpdated: false`. The answer counts after the switch and the recompute in section 7.
 - `GET /responses`, `GET /responses/person/:personId`, `GET /responses/person/:personId/stats`: Require `score.history.read` (`URF_ADMIN`) or self (`personId === user.id`).
-- `GET /responses/my-responses`, `GET /responses/my-stats`: Scoped to authenticated user id. Under `EVIDENCE_STEP`, non-admins get only the answers they gave themselves, without score fields. The routes above that allow self follow the same rule. `my-responses?personId=` returns the answers the caller gave about that person, without scores, and requires `lens.submit` for them.
+- `GET /responses/my-responses`, `GET /responses/my-stats`: Scoped to authenticated user id. Non-admins get only the answers they gave themselves, under both models: no answers by others, session notes or reasons for score changes. Under `EVIDENCE_STEP` the score fields are left out too. The routes above that allow self follow the same rule. `my-responses?personId=` returns the answers the caller gave about that person, without scores, and requires `lens.submit` for them.
 - `GET /persons/my-children`: Students linked to the caller (`PARENT_CHILD` for `PARENT`, else `TEACHER_STUDENT` and the old `educator` type). `hasAccess` is false when the only link is an old `educator` one, which grants no access.
 - `POST /responses`, `GET /responses/:id`, `GET /responses/activity/:activityId`: `URF_ADMIN` only.
 
 ### Scoring and Settings
 
 - `POST /scoring/recompute/:personId`: Recomputes one person from full event history inside a locked transaction. `URF_ADMIN` only (`settings.edit`).
-- `POST /scoring/recompute-all`: Recomputes all persons. `URF_ADMIN` only (`settings.edit`).
+- `POST /scoring/recompute-all`: Recomputes all persons. `URF_ADMIN` only (`settings.edit`). Both recompute routes return `409` and change nothing while `scoring.model` is `LEGACY_SUM`.
 - `GET /settings`, `PATCH /settings/:key`: Reads or updates validated settings. `URF_ADMIN` only (`settings.edit`).
 
 ### Sessions and Fairness
@@ -82,14 +82,14 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 ### TwinWorks
 
 - `GET /twinworks/roles`, `GET /twinworks/supports`: Lists seeded roles and supports. Role minimums come from the setting `twinworks.physicalMinimums`, not from the seeded `roles.physicalMinimums` column. Authenticated users.
-- `POST /twinworks/rehearse` and `GET /twinworks/:personId/rehearsal`: Runs placement rehearsal and physical minimums check. Requires `rehearsal.read` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `EMPLOYER` only when `ConsentService.check(..., SHOWING_TO_EMPLOYERS)` allows). Uses confirmed score values only. `EMPLOYER` gets no physical values, gaps, supports or hearing reasons.
+- `POST /twinworks/rehearse` and `GET /twinworks/:personId/rehearsal`: Runs placement rehearsal and physical minimums check. Requires `rehearsal.read` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `EMPLOYER` only when `ConsentService.check(..., SHOWING_TO_EMPLOYERS)` allows). Uses confirmed score values only. `EMPLOYER` gets the overall match, but no intelligence lines and no physical values, gaps, supports or hearing reasons.
 
 ### Overrides
 
 - `POST /overrides`: Creates a `PENDING` override request (reason required). Requires `override.request` (`URF_ADMIN` all, `TEACHER` own students). Never changes scores directly. Under `EVIDENCE_STEP`, `currentValue` is returned to `URF_ADMIN` only.
 - `GET /overrides/person/:personId`: Lists override requests for a student. Requires `override.request`.
-- `POST /overrides/:id/apply`: `URF_ADMIN` only. Body `{ password }`: the admin's own password, wrong password returns `403`. Raises immediately move to `APPLIED`, write a `responses` row with `kind = OVERRIDE` and `setValue`, and recompute. Lowers move to `CONFIRM_NEEDED` without touching scores. Double-apply returns `409`.
-- `POST /overrides/:id/confirm`: `URF_ADMIN` only (`override.apply.lower`). Needs `{ password }` like `apply`. Must be a different `URF_ADMIN` than `appliedBy` (same admin returns `403`). Writes the `OVERRIDE` row, recomputes, and sets `APPLIED`. Double-confirm returns `409`.
+- `POST /overrides/:id/apply`: `URF_ADMIN` only. Body `{ password }`: the admin's own password, wrong password returns `403`. Raises immediately move to `APPLIED`, write a `responses` row with `kind = OVERRIDE` and `setValue`, and recompute. Lowers move to `CONFIRM_NEEDED` without touching scores. Raise or lower is decided from the score at that moment, which is saved as `currentValue`. Double-apply returns `409`.
+- `POST /overrides/:id/confirm`: `URF_ADMIN` only (`override.apply.lower`). Needs `{ password }` like `apply`. Must be a different `URF_ADMIN` than `appliedBy` (same admin returns `403`). Reads the current score again, writes the `OVERRIDE` row, recomputes, and sets `APPLIED`. Double-confirm returns `409`.
 - `POST /overrides/:id/reject`: `URF_ADMIN` only. Rejects `PENDING` or `CONFIRM_NEEDED` requests without changing scores.
 
 ### Access Links and Permissions
