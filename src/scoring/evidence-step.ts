@@ -521,6 +521,7 @@ interface OrderedStep {
  * Spec 1.6 & 1.7: Recompute score from full event history.
  * - Evidence events are grouped by visitId and applied via applyBatch in (visitDate, visitId) order.
  * - OVERRIDE events reset the score to setValue (clamped to [floor, cap]) at their (visitDate, visitId) position.
+ * - Answers given after an OVERRIDE in the same visit are a batch of their own that starts from setValue.
  * - Computes clearCount12m over settings.clearWindowDays relative to `options.now`.
  */
 export function recompute(
@@ -543,6 +544,9 @@ export function recompute(
   const overrideSteps: OrderedStep[] = [];
   const clearEvidenceTimestamps: Array<{ strength: number; occurredAt: Date }> = [];
   let lastEvidenceAt: Date | null = null;
+  const overrideTimes = events
+    .filter((e) => e.kind === 'OVERRIDE' || e.source === 'OVERRIDE')
+    .map((e) => toValidDate(e.visitDate, 'override.visitDate').getTime());
 
   events.forEach((raw, index) => {
     const visitDate = toValidDate(raw.visitDate, `events[${index}].visitDate`);
@@ -587,16 +591,19 @@ export function recompute(
       }
     }
 
-    const existing = visitMap.get(raw.visitId);
+    const earlier = overrideTimes.filter((time) => time < occurredAt.getTime());
+    const batchDate = earlier.some((time) => time >= visitDate.getTime()) ? occurredAt : visitDate;
+    const batchKey = `${raw.visitId}|${earlier.length}`;
+    const existing = visitMap.get(batchKey);
     if (existing) {
       existing.events.push(scoringEvent);
-      if (visitDate.getTime() < existing.visitDate.getTime()) {
-        existing.visitDate = visitDate;
+      if (batchDate.getTime() < existing.visitDate.getTime()) {
+        existing.visitDate = batchDate;
       }
     } else {
-      visitMap.set(raw.visitId, {
+      visitMap.set(batchKey, {
         visitId: raw.visitId,
-        visitDate,
+        visitDate: batchDate,
         events: [scoringEvent],
       });
     }

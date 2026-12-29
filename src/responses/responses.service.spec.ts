@@ -593,6 +593,84 @@ describe('ResponsesService (B3 & B4)', () => {
     expect(db.visits[0].respondentRoles).toEqual(['TEACHER', 'PARENT']);
   });
 
+  it('keeps the answers of two teachers in one visit apart, and lets each change their own', async () => {
+    const { service, db, seedLensAssessmentWithMusicalItems } = createHarness('EVIDENCE_STEP');
+    const { musicalActivities } = seedLensAssessmentWithMusicalItems(8, 1);
+    const t = new Date('2026-05-01T10:00:00Z').getTime();
+    const answer = (
+      code: number,
+      observerId: string,
+      minutes: number,
+      respondentRole = 'TEACHER',
+    ) =>
+      service.submitAnswer(musicalActivities[0].id, code, 'person-replace', 10, {
+        respondentRole: respondentRole as 'TEACHER' | 'PARENT',
+        observerId,
+        now: new Date(t + minutes * 60_000),
+      });
+
+    await answer(1, 't1', 0);
+    await answer(5, 't2', 1);
+    await answer(1, 'p1', 2, 'PARENT');
+    await answer(5, 'p2', 3, 'PARENT');
+    await answer(2, 't1', 4);
+
+    expect(db.visits).toHaveLength(1);
+    expect(db.responses.map((r) => [r.observerId, r.answerCode])).toEqual([
+      ['t1', 2],
+      ['t2', 5],
+      ['p1', 1],
+      ['p2', 5],
+    ]);
+  });
+
+  it.each([
+    // 30 by hand, then one "completely agree": 30 + 10% of 70
+    ['a change by hand', { kind: 'OVERRIDE', source: 'OVERRIDE', setValue: 30 }, 30, 37],
+    // 50 -> 52.5 for the session, then four "completely agree": 100 - 47.5 * 0.9^4
+    [
+      'a session score',
+      { kind: 'ANSWER', source: 'SESSION', target: 100, strength: 0.5 },
+      65,
+      68.8,
+    ],
+  ])(
+    'keeps %s made during an open visit after the next answer',
+    async (_what, row, live, score) => {
+      const { service, db, seedLensAssessmentWithMusicalItems } = createHarness('EVIDENCE_STEP');
+      const { musicalActivities } = seedLensAssessmentWithMusicalItems(8, 1);
+      const answer = (index: number, time: string) =>
+        service.submitAnswer(musicalActivities[index].id, 1, 'person-1', 10, {
+          respondentRole: 'TEACHER',
+          observerId: 't1',
+          now: new Date(`2026-05-01T${time}:00Z`),
+        });
+      for (const index of [0, 1, 2]) {
+        await answer(index, '10:00');
+      }
+
+      const madeAt = new Date('2026-05-01T10:30:00Z');
+      const happenedAt =
+        row.source === 'SESSION' ? '2026-05-01T00:00:00.000Z' : madeAt.toISOString();
+      db.responses.push({
+        id: 'between',
+        personId: 'person-1',
+        domain: 'intelligence',
+        attribute: 'mus',
+        metadata: { answeredAt: happenedAt, recordedAt: madeAt.toISOString() },
+        createdAt: madeAt,
+        // As a server in India reads the time that the database sets
+        updatedAt: new Date('2026-05-01T05:00:00Z'),
+        ...row,
+      } as unknown as Response);
+      db.intelligences[0].data.MUSICAL = live;
+
+      const after = await answer(3, '11:00');
+      expect(round1(after.scores.MUSICAL)).toBe(score);
+      expect(db.visits).toHaveLength(1);
+    },
+  );
+
   it('closes visit after 24 h of inactivity and opens a new visit capturing scoreAtVisitStart', async () => {
     const { service, db, seedLensAssessmentWithMusicalItems } = createHarness('EVIDENCE_STEP');
     const { musicalActivities } = seedLensAssessmentWithMusicalItems(8, 1);

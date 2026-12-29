@@ -824,9 +824,12 @@ export class ResponsesService {
         await visitRepo.save(visit);
       }
 
-      // Replace existing response inside this open visit for the same (activityId, respondentRole)
+      // Replace this person's own answer to the same question inside this open visit
       const existingInVisit = visitResponses.find(
-        (r) => r.activityId === activity.id && (r.respondentRole ?? null) === respondentRole,
+        (r) =>
+          r.activityId === activity.id &&
+          (r.respondentRole ?? null) === respondentRole &&
+          (r.observerId ?? null) === (options?.observerId ?? null),
       );
 
       let savedResponse: Response;
@@ -974,7 +977,22 @@ export class ResponsesService {
       }
 
       const startScore = Number(visit.scoreAtVisitStart?.[canonicalKey] ?? settings.start);
-      const newScore = applyBatch(startScore, batchEvents, settings);
+      const personResponses = await responseRepo.find({
+        where: { personId },
+        relations: ['activity', 'visit'],
+      });
+      // A change by hand or a session since the visit opened is not in its start score: replay all
+      const openedMs = new Date(visit.openedAt).getTime();
+      const changedSinceOpen = personResponses.some(
+        (r) =>
+          r.visitId !== visit.id &&
+          resolveKeyForResponse(r, physical) === canonicalKey &&
+          // Not updatedAt: the database sets it without a time zone
+          new Date(r.metadata?.recordedAt ?? getResponseTimestamp(r)).getTime() >= openedMs,
+      );
+      const newScore = changedSinceOpen
+        ? (await this.replayScores(manager, personId, physical, settings, now))[storageKey]
+        : applyBatch(startScore, batchEvents, settings);
 
       const previousLiveScore = Number(scoreRecord.data[storageKey] ?? settings.start);
       savedResponse.previousScore = previousLiveScore;
@@ -983,14 +1001,9 @@ export class ResponsesService {
       await responseRepo.save(savedResponse);
 
       // Compute clearCount12m, lastEvidenceAt, band, reCheckDue across all person's evidence for this key
-      const allPersonResponses = await responseRepo.find({
-        where: { personId, kind: 'ANSWER' },
-        relations: ['activity', 'visit'],
-      });
-
       const clearEvidenceEvents: Array<{ strength: number; occurredAt: Date }> = [];
       let lastEvidenceAt: Date | null = null;
-      for (const resp of allPersonResponses) {
+      for (const resp of personResponses) {
         if (resolveKeyForResponse(resp, physical) !== canonicalKey) {
           continue;
         }

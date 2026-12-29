@@ -313,6 +313,7 @@ export class SessionsService {
           observerScore: score,
           note: dto.note ?? null,
           answeredAt: sessionDayUtc.toISOString(),
+          recordedAt: now.toISOString(),
           ...(options?.delegatedObserver
             ? { delegatedObserver: true, recordedBy: options.recordedBy ?? null }
             : {}),

@@ -75,6 +75,29 @@ describe('buildLensViews', () => {
     expect(result.spa.views).toEqual([]);
   });
 
+  it('counts answers given after an override in the same visit', () => {
+    const [before, after] = [
+      ...lensAnswers('TEACHER', 't1', 'mus', [1], '2026-12-01T10:00:00.000Z'),
+      ...lensAnswers('TEACHER', 't1', 'mus', [1], '2026-12-01T11:00:00.000Z'),
+    ].map((r) => ({ ...r, visitId: 'v1', visit: { visitDate: new Date('2026-12-01T10:00:00Z') } }));
+    const override = {
+      id: 'o1',
+      kind: 'OVERRIDE',
+      source: 'OVERRIDE',
+      attribute: 'mus',
+      setValue: 30,
+      metadata: { answeredAt: '2026-12-01T10:30:00.000Z' },
+      createdAt: new Date('2026-12-01T10:30:00Z'),
+    };
+    const { mus } = buildLensViews(
+      [before, after, override] as unknown as Parameters<typeof buildLensViews>[0],
+      DEFAULT_SCORING_SETTINGS,
+      30,
+      new Date('2026-12-02T00:00:00Z'),
+    );
+    expect(mus.views[0]).toMatchObject({ score: 37, clearCount12m: 2 });
+  });
+
   it('lets an applied override reset every view', () => {
     const override = {
       id: 'o1',

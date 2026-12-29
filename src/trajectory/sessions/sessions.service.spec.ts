@@ -413,6 +413,8 @@ describe('SessionsService.recordObservation', () => {
       expect(r.source).toBe('SESSION');
       expect(r.observerId).toBe(OBSERVER_A_ID);
       expect(r.profileHidden).toBe(true);
+      // An open Lens visit needs the real time to see that a session came in between
+      expect(r.metadata?.recordedAt).toBe(now.toISOString());
     }
     const glimpseRow = db.responses.find((r) => r.attribute === 'kin')!;
     expect(glimpseRow.target).toBeNull();
