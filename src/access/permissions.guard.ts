@@ -1,5 +1,12 @@
-import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { isUUID } from 'class-validator';
 import { AccessService } from './access.service';
 import {
   REQUIRE_PERMISSION_KEY,
@@ -63,6 +70,10 @@ export class PermissionsGuard implements CanActivate {
     }
 
     let targetPersonId = extractTargetPersonId(request, metadata);
+    // Guards run before pipes, so a ParseUUIDPipe on the route is too late for the link lookup
+    if (targetPersonId && !isUUID(targetPersonId)) {
+      throw new BadRequestException(`${metadata.personIdField ?? 'personId'} must be a UUID`);
+    }
     if (!targetPersonId && metadata.defaultToSelfIfMissing) {
       targetPersonId = userId;
     }

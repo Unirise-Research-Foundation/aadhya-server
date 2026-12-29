@@ -1,7 +1,13 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Person } from '../entities/person.entity';
 import { Relationships } from '../entities/relationships.entity';
+import * as bcrypt from 'bcrypt';
 import { In, IsNull, Repository } from 'typeorm';
 import { normalizeUserRole, type UserRole } from '../access/access.constants';
 import { CreatePersonDto } from './dto/create-person.dto';
@@ -48,13 +54,30 @@ export class PersonService {
   }
 
   async createPerson(dto: CreatePersonDto): Promise<any> {
-    const newPerson = this.personRepository.create(dto); // creates a new person entity object
+    // The database keeps usernames unique, deleted accounts included
+    const taken = await this.personRepository.findOne({
+      where: { username: dto.username },
+      withDeleted: true,
+    });
+    if (taken) {
+      throw new ConflictException('Username already exists');
+    }
+
+    const newPerson = this.personRepository.create({
+      name: dto.name,
+      yob: dto.yob,
+      username: dto.username,
+      password: await bcrypt.hash(dto.password, 10),
+      role: 'STUDENT',
+    });
     const savedPerson = await this.personRepository.save(newPerson); // saves the person entity object to DB
 
     return {
       id: savedPerson.id,
       name: savedPerson.name,
       yob: savedPerson.yob,
+      username: savedPerson.username,
+      role: savedPerson.role,
     };
   }
 
@@ -89,7 +112,12 @@ export class PersonService {
     return { id: personId, role };
   }
 
-  async softDeletePerson(personId: string): Promise<any> {
+  async softDeletePerson(personId: string, adminId: string): Promise<any> {
+    // As in changeRole: keeps at least one URF_ADMIN
+    if (personId.toLowerCase() === adminId.toLowerCase()) {
+      throw new ForbiddenException('You cannot delete your own account');
+    }
+
     const person = await this.personRepository.findOne({
       where: { id: personId, deletedAt: IsNull() },
     });

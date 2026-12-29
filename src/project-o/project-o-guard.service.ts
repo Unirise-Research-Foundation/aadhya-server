@@ -65,6 +65,8 @@ export class ProjectOStubGuardService {
       this.logger.warn(
         'Project O identity check skipped (no studentId set); placeholder stub active',
       );
+    } else {
+      throw new BadRequestException('A Project O student ID is required to check identity');
     }
 
     const consentResult = await this.consentService.check(

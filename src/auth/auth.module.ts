@@ -5,6 +5,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
+import { requireJwtSecret } from './jwt-secret';
 import { JwtStrategy } from './jwt.strategy';
 import { Person } from '../entities/person.entity';
 import { SettingsModule } from '../settings/settings.module';
@@ -18,7 +19,7 @@ import { SettingsModule } from '../settings/settings.module';
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({
-        secret: configService.get('JWT_SECRET') || 'your-secret-key-change-in-production',
+        secret: requireJwtSecret(configService),
         signOptions: { expiresIn: '24h' },
       }),
     }),

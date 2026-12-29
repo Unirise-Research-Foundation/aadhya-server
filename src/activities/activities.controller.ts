@@ -52,7 +52,7 @@ export class ActivitiesController {
   async getActivities(
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
     @Query('limit', new DefaultValuePipe(5), ParseIntPipe) limit: number,
-    @Query('assessmentId') assessmentId?: string,
+    @Query('assessmentId', new ParseUUIDPipe({ optional: true })) assessmentId?: string,
   ) {
     // Ignore page parameter, only use limit for random activities
     // If assessmentId is provided, filter by assessment (future enhancement)
@@ -110,7 +110,9 @@ export class ActivitiesController {
 
   @Get('entity')
   @Version('1')
-  async findAllActivities(@Query('assessmentId') assessmentId?: string) {
+  async findAllActivities(
+    @Query('assessmentId', new ParseUUIDPipe({ optional: true })) assessmentId?: string,
+  ) {
     if (assessmentId) {
       return await this.activitiesService.findActivitiesByAssessment(assessmentId);
     }

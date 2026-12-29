@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { ForbiddenException, type ExecutionContext } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, type ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
@@ -39,6 +39,7 @@ const PARENT_UNLINKED_ID = '33333333-3333-4333-8333-333333333302';
 const STUDENT_ID = '44444444-4444-4444-8444-444444444401';
 const OTHER_STUDENT_ID = '44444444-4444-4444-8444-444444444402';
 const EMPLOYER_ID = '55555555-5555-4555-8555-555555555501';
+const PROJECT_O_ID = 'GA-05-DEM-00101-4';
 
 export interface AccessHarnessOptions {
   employerConsentAllowed?: boolean;
@@ -113,7 +114,12 @@ export function createAccessHarness(opts: AccessHarnessOptions = {}) {
     { id: TEACHER_UNLINKED_ID, role: 'TEACHER', deletedAt: null },
     { id: PARENT_LINKED_ID, role: 'PARENT', deletedAt: null },
     { id: PARENT_UNLINKED_ID, role: 'PARENT', deletedAt: null },
-    { id: STUDENT_ID, role: 'STUDENT', deletedAt: null },
+    {
+      id: STUDENT_ID,
+      role: 'STUDENT',
+      deletedAt: null,
+      metadata: { studentId: PROJECT_O_ID },
+    },
     { id: OTHER_STUDENT_ID, role: 'STUDENT', deletedAt: null },
     { id: EMPLOYER_ID, role: 'EMPLOYER', deletedAt: null },
   ];
@@ -398,7 +404,14 @@ describe('Access control: Spec 4.2 permission matrix (table-driven, all 66 cells
           params: { personId: STUDENT_ID },
         });
         await expect(guard.canActivate(allowedCtx)).resolves.toBe(true);
-        expect(consentService.check).toHaveBeenCalledWith(STUDENT_ID, 'SHOWING_TO_EMPLOYERS');
+        expect(consentService.check).toHaveBeenCalledWith(PROJECT_O_ID, 'SHOWING_TO_EMPLOYERS');
+
+        // Without a Project O ID there is no consent to look up
+        const noIdCtx = buildContext(DummyController, DummyController.prototype.handle, {
+          user: { id: EMPLOYER_ID, role },
+          params: { personId: OTHER_STUDENT_ID },
+        });
+        await expect(guard.canActivate(noIdCtx)).rejects.toThrow(ForbiddenException);
 
         // Consent denied -> 403
         const deniedHarness = createAccessHarness({ employerConsentAllowed: false });
@@ -594,6 +607,60 @@ describe('Default deny, legacy role mapping, and relationship link types', () =>
       targetPersonId: STUDENT_ID,
     });
     expect(decision.allowed).toBe(false);
+  });
+
+  it('answers 400 when the person ID is not a UUID, before it reaches the database', async () => {
+    const { guard, accessService } = createAccessHarness();
+    const hasActiveLink = jest.spyOn(accessService, 'hasActiveLink');
+    await expect(
+      guard.canActivate(
+        buildContext(LensController, LensController.prototype.getResults, {
+          user: { id: TEACHER_LINKED_ID, role: 'TEACHER' },
+          params: { personId: 'not-a-uuid' },
+        }),
+      ),
+    ).rejects.toThrow(BadRequestException);
+    expect(hasActiveLink).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [AccessController, 'deleteLink', 'id'],
+    [AccessController, 'deleteLink', 'personId'],
+    [AccessController, 'deleteLink', 'relatedPersonId'],
+    [AccessController, 'listLinks', 'personId'],
+    [AccessController, 'listLinks', 'relatedPersonId'],
+    [ResponsesController, 'findAll', 'activityId'],
+    [ActivitiesController, 'findAllActivities', 'assessmentId'],
+    [PersonController, 'updatePerson', 'personId'],
+    [PersonController, 'softDeletePerson', 'personId'],
+  ])('%p.%s checks that %s is a UUID', async (controller, method, field) => {
+    const args: Array<{ data: string; pipes: any[] }> = Object.values(
+      Reflect.getMetadata('__routeArguments__', controller, method),
+    );
+    const [pipe] = args.find((arg) => arg.data === field)!.pipes;
+    await expect(pipe?.transform('not-a-uuid', { type: 'query' })).rejects.toThrow(
+      BadRequestException,
+    );
+  });
+
+  it('links only a teacher or facilitator to a student, or a parent to a child', async () => {
+    const { accessService, relationships } = createAccessHarness();
+    const before = relationships.length;
+    const link = (personId: string, relatedPersonId: string, relationType: string) =>
+      accessService.createLink({ personId, relatedPersonId, relationType } as any, ADMIN_ID);
+
+    for (const [from, to, type] of [
+      [STUDENT_ID, OTHER_STUDENT_ID, 'TEACHER_STUDENT'],
+      [EMPLOYER_ID, OTHER_STUDENT_ID, 'TEACHER_STUDENT'],
+      [PARENT_UNLINKED_ID, OTHER_STUDENT_ID, 'TEACHER_STUDENT'],
+      [TEACHER_UNLINKED_ID, OTHER_STUDENT_ID, 'PARENT_CHILD'],
+      [TEACHER_UNLINKED_ID, PARENT_LINKED_ID, 'TEACHER_STUDENT'],
+      [PARENT_UNLINKED_ID, TEACHER_LINKED_ID, 'PARENT_CHILD'],
+    ]) {
+      await expect(link(from, to, type)).rejects.toThrow(BadRequestException);
+    }
+    expect(relationships).toHaveLength(before);
+    await expect(link(PARENT_UNLINKED_ID, OTHER_STUDENT_ID, 'PARENT_CHILD')).resolves.toBeDefined();
   });
 
   it('allows only URF_ADMIN to create and delete TEACHER_STUDENT / PARENT_CHILD links', async () => {

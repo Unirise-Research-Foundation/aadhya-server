@@ -209,10 +209,22 @@ export class AccessService {
         };
       }
 
-      const consent = await this.consentService.check(
-        params.targetPersonId,
-        'SHOWING_TO_EMPLOYERS',
-      );
+      // Project O knows its own student ID, not our internal person ID
+      const person = await this.personRepository.findOne({
+        where: { id: params.targetPersonId, deletedAt: IsNull() },
+      });
+      const studentId = person?.metadata?.studentId;
+      if (typeof studentId !== 'string' || !studentId.trim()) {
+        return {
+          allowed: false,
+          role: normalizedRole,
+          action: params.action,
+          scope,
+          reason: 'No Project O student ID, so employer consent cannot be checked',
+        };
+      }
+
+      const consent = await this.consentService.check(studentId.trim(), 'SHOWING_TO_EMPLOYERS');
       return {
         allowed: Boolean(consent?.allowed),
         role: normalizedRole,
@@ -248,6 +260,19 @@ export class AccessService {
     }
     if (!target) {
       throw new NotFoundException(`Related person with ID ${dto.relatedPersonId} not found`);
+    }
+
+    const actorRole = normalizeUserRole(actor.role);
+    const actorFits =
+      dto.relationType === 'PARENT_CHILD'
+        ? actorRole === 'PARENT'
+        : actorRole === 'TEACHER' || actorRole === 'FACILITATOR';
+    if (!actorFits || normalizeUserRole(target.role) !== 'STUDENT') {
+      throw new BadRequestException(
+        `${dto.relationType} must link a ${
+          dto.relationType === 'PARENT_CHILD' ? 'parent' : 'teacher or facilitator'
+        } to a student`,
+      );
     }
 
     const existing = await this.relationshipsRepository.findOne({

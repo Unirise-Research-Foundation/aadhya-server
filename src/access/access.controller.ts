@@ -38,9 +38,9 @@ export class AccessController {
   @Version('1')
   async deleteLink(
     @Body() body: DeleteAccessLinkDto,
-    @Query('id') id?: string,
-    @Query('personId') personId?: string,
-    @Query('relatedPersonId') relatedPersonId?: string,
+    @Query('id', new ParseUUIDPipe({ optional: true })) id?: string,
+    @Query('personId', new ParseUUIDPipe({ optional: true })) personId?: string,
+    @Query('relatedPersonId', new ParseUUIDPipe({ optional: true })) relatedPersonId?: string,
     @Query('relationType') relationType?: string,
   ) {
     return this.accessService.deleteLink({
@@ -60,8 +60,8 @@ export class AccessController {
   @Get('links')
   @Version('1')
   async listLinks(
-    @Query('personId') personId?: string,
-    @Query('relatedPersonId') relatedPersonId?: string,
+    @Query('personId', new ParseUUIDPipe({ optional: true })) personId?: string,
+    @Query('relatedPersonId', new ParseUUIDPipe({ optional: true })) relatedPersonId?: string,
     @Query('relationType') relationType?: string,
   ) {
     return this.accessService.listLinks({ personId, relatedPersonId, relationType });

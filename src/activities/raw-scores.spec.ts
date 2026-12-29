@@ -1,4 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
+import { getMetadataArgsStorage } from 'typeorm';
+import { Response } from '../entities/response.entity';
 import { ResponsesService } from '../responses/responses.service';
 import { SettingsService } from '../settings/settings.service';
 import { ActivitiesController } from './activities.controller';
@@ -89,6 +91,26 @@ describe('Raw scores on the older routes', () => {
     await expect(service.getPersonStats('s1', 'URF_ADMIN')).resolves.toMatchObject({
       totalResponses: 5,
     });
+  });
+
+  it('are added up as numbers, although the database sends decimals as text', async () => {
+    const fromDatabase = (field: string, value: string) => {
+      const column = getMetadataArgsStorage().columns.find(
+        (c) => c.target === Response && c.propertyName === field,
+      );
+      const transformer = column?.options.transformer as { from: (v: string) => unknown };
+      return transformer ? transformer.from(value) : value;
+    };
+    const rows = ['5.00', '-2.50'].map((value) => ({
+      ...row,
+      previousScore: fromDatabase('previousScore', '50.00'),
+      newScore: fromDatabase('newScore', '55.00'),
+      scoreChange: fromDatabase('scoreChange', value),
+    }));
+    expect(rows[0]).toMatchObject({ previousScore: 50, newScore: 55 });
+    await expect(
+      responsesFor('LEGACY_SUM', rows).getPersonStats('s1', 'URF_ADMIN'),
+    ).resolves.toMatchObject({ totalScoreGained: 2.5 });
   });
 
   it('keep physical scores and new-method Lens answers from a student under LEGACY_SUM', async () => {

@@ -1,4 +1,4 @@
-import { ArgumentsHost, BadRequestException } from '@nestjs/common';
+import { ArgumentsHost, BadRequestException, Logger } from '@nestjs/common';
 import { ConsentRequiredError } from '../../lens/project-o.service';
 import { IncompleteAssessmentError } from '../../lens/scoring.service';
 import { GlobalExceptionFilter } from './global-exception.filter';
@@ -72,7 +72,8 @@ describe('GlobalExceptionFilter', () => {
     });
   });
 
-  it('maps unexpected errors to HTTP 500 and exposes stack only in development', () => {
+  it('logs unexpected errors, hides their message and exposes stack only in development', () => {
+    const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     const filter = new GlobalExceptionFilter();
 
     process.env.NODE_ENV = 'production';
@@ -81,10 +82,12 @@ describe('GlobalExceptionFilter', () => {
     expect(prod.status).toHaveBeenCalledWith(500);
     expect(prod.json).toHaveBeenCalledWith({
       status: 500,
-      message: 'DB down',
+      message: 'Internal server error',
       data: null,
       stack: null,
     });
+
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('Error: DB down'));
 
     process.env.NODE_ENV = 'development';
     const dev = createMockHost();

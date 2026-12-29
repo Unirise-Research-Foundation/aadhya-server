@@ -69,10 +69,7 @@ export function isSampleStudent(person: SampleCheckPerson | null | undefined): b
     }
   }
 
-  if (isSampleStudentCode(person.username) || isSampleStudentCode(person.id)) {
-    return true;
-  }
-
+  // Not the username: anyone can register as p-01
   return false;
 }
 

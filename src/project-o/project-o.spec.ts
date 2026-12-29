@@ -99,7 +99,8 @@ describe('Project O stubs and guard (D3 / spec 4.4)', () => {
     it('recognizes seed codes P-01..P-12, demo Project O IDs, and metadata.sample=true', () => {
       for (let i = 1; i <= 12; i += 1) {
         const code = `P-${String(i).padStart(2, '0')}`;
-        expect(isSampleStudent({ id: 'uuid-1', username: code })).toBe(true);
+        // Anyone can register with this username, so it proves nothing
+        expect(isSampleStudent({ id: 'uuid-1', username: code })).toBe(false);
         expect(isSampleStudent({ id: 'uuid-1', metadata: { code } })).toBe(true);
         expect(isSampleStudent({ id: 'uuid-1', metadata: { studentCode: code } })).toBe(true);
       }
@@ -200,6 +201,14 @@ describe('Project O stubs and guard (D3 / spec 4.4)', () => {
         isSample: false,
         stubsActive: false,
       });
+
+      // A student without a Project O ID cannot be checked, so nothing goes ahead
+      await expect(
+        guard.checkAndGuard(
+          { id: 'uuid-real', username: 'real-student', metadata: null },
+          'MATCHING',
+        ),
+      ).rejects.toThrow(BadRequestException);
 
       // Denied consent scope throws 403
       await expect(

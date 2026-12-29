@@ -147,7 +147,8 @@ The template also contains commented placeholders for optional values
 such as:
 
 ``` env
-# JWT_SECRET=your_jwt_secret_here
+# Required: the server does not start without a private value
+JWT_SECRET=
 # API_KEY=your_api_key_here
 ```
 

@@ -47,13 +47,31 @@ export class Response extends CommonEntity {
   @Column({ type: 'jsonb', nullable: true })
   responseData: any; // Stores the actual answer/response given by the person
 
-  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    nullable: true,
+    transformer: nullableNumericTransformer,
+  })
   previousScore: number; // Score before this response
 
-  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    nullable: true,
+    transformer: nullableNumericTransformer,
+  })
   newScore: number; // Score after this response
 
-  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    nullable: true,
+    transformer: nullableNumericTransformer,
+  })
   scoreChange: number; // Delta (newScore - previousScore)
 
   @Column({ type: 'integer', nullable: true })

@@ -131,8 +131,8 @@ export class ResponsesController {
   @UseGuards(PermissionsGuard)
   @RequirePermission('score.history.read', { allowSelf: true, personIdSource: 'query' })
   async findAll(
-    @Query('personId') personId?: string,
-    @Query('activityId') activityId?: string,
+    @Query('personId', new ParseUUIDPipe({ optional: true })) personId?: string,
+    @Query('activityId', new ParseUUIDPipe({ optional: true })) activityId?: string,
     @Query('limit') limit?: number,
     @Query('offset') offset?: number,
     @CurrentUser() user?: any,

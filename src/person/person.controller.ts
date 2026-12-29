@@ -72,7 +72,7 @@ export class PersonController {
   @UseGuards(PermissionsGuard)
   @RequirePermission('settings.edit', { personIdSource: 'params' })
   async updatePerson(
-    @Param('personId') personId: string,
+    @Param('personId', new ParseUUIDPipe()) personId: string,
     @Body() updatePersonDto: UpdatePersonDto,
   ) {
     return this.personService.updatePerson(personId, updatePersonDto);
@@ -94,7 +94,10 @@ export class PersonController {
   @Version('1')
   @UseGuards(PermissionsGuard)
   @RequirePermission('settings.edit', { personIdSource: 'params' })
-  async softDeletePerson(@Param('personId') personId: string) {
-    return this.personService.softDeletePerson(personId);
+  async softDeletePerson(
+    @Param('personId', new ParseUUIDPipe()) personId: string,
+    @CurrentUser() user: any,
+  ) {
+    return this.personService.softDeletePerson(personId, user.id);
   }
 }

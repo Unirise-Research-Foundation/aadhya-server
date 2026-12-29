@@ -317,6 +317,8 @@ export class ActivitiesService {
           `Assessment with ID ${updateActivityDto.assessmentId} not found`,
         );
       }
+      // On save, TypeORM takes the ID from the loaded relation, not from assessmentId
+      activity.assessment = assessment;
     }
 
     const metadata = this.mergeMetadataFields({
