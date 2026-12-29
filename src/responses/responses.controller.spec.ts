@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { ResponsesController } from './responses.controller';
 import { ResponsesService } from './responses.service';
 
@@ -51,5 +52,44 @@ describe('Answers about someone else', () => {
     await expect(submit({ id: 'p1', role: 'PARENT' }, 's1')).resolves.not.toHaveProperty('scores');
     await expect(submit({ id: 't1', role: 'TEACHER' }, 's1')).resolves.not.toHaveProperty('scores');
     await expect(submit({ id: 's1', role: 'STUDENT' })).resolves.toEqual(result);
+  });
+
+  it('gives a student no physical scores back, whatever the scoring model', async () => {
+    const result = { scores: { vision: 55 }, domain: 'physical' };
+    const submit = (role: string) =>
+      new ResponsesController({ submitAnswer: jest.fn(async () => result) } as any).submitAnswer(
+        { activityId: 'a1', optionValue: 1 } as any,
+        { id: 's1', role },
+      );
+    await expect(submit('STUDENT')).resolves.not.toHaveProperty('scores');
+    await expect(submit('URF_ADMIN')).resolves.toEqual(result);
+  });
+
+  it('passes the Lens page request for the new method on, but never for an EMPLOYER', async () => {
+    const submitAnswer = jest.fn(async () => ({
+      scores: {},
+      domain: 'intelligence',
+      scoringModel: 'LEGACY_SUM',
+      scoresUpdated: false,
+    }));
+    const submit = (role: string) =>
+      new ResponsesController({ submitAnswer } as any).submitAnswer(
+        { activityId: 'a1', optionValue: 1, personId: 's1', scoringModel: 'EVIDENCE_STEP' } as any,
+        { id: 'u1', role },
+      );
+    await expect(submit('EMPLOYER')).rejects.toThrow(ForbiddenException);
+    expect(submitAnswer).not.toHaveBeenCalled();
+
+    await expect(submit('PARENT')).resolves.toMatchObject({
+      acknowledged: true,
+      scoresUpdated: false,
+    });
+    expect(submitAnswer).toHaveBeenCalledWith(
+      'a1',
+      1,
+      's1',
+      undefined,
+      expect.objectContaining({ scoringModel: 'EVIDENCE_STEP', respondentRole: 'PARENT' }),
+    );
   });
 });

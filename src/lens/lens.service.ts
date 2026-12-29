@@ -12,9 +12,15 @@ import {
   type LegacyIntelligenceKey,
   type LensDomainCode,
 } from '../constants/intelligence.constants';
+import {
+  BANDED_PHYSICAL_ATTRIBUTES,
+  PHYSICAL_ATTRIBUTES,
+  type PhysicalAttributeKey,
+} from '../constants/physical.constants';
 import { Activity } from '../entities/activity.entity';
 import { Assessment } from '../entities/assessment.entity';
 import { Intelligence } from '../entities/intelligence.entity';
+import { Physical } from '../entities/physical.entity';
 import { Response } from '../entities/response.entity';
 import {
   BAND_METADATA,
@@ -91,6 +97,22 @@ export interface LensResultsResponse {
   results: LensResultEntry[];
 }
 
+export interface PhysicalResultEntry {
+  attribute: PhysicalAttributeKey;
+  band: ScoringBand;
+  bandLabel: string;
+  guidance: string;
+  reCheckDue: boolean;
+  /** Only for URF_ADMIN, TEACHER and FACILITATOR; null while hidden under Under Research. */
+  score?: number | null;
+}
+
+export interface PhysicalResultsResponse {
+  personId: string;
+  scoringModel: ScoringModel;
+  results: PhysicalResultEntry[];
+}
+
 @Injectable()
 export class LensService {
   constructor(
@@ -103,6 +125,8 @@ export class LensService {
     @InjectRepository(Intelligence)
     private readonly intelligenceRepository: Repository<Intelligence>,
     private readonly settingsService: SettingsService,
+    @InjectRepository(Physical)
+    private readonly physicalRepository: Repository<Physical>,
   ) {}
 
   async getActiveQuestions(): Promise<{
@@ -146,8 +170,13 @@ export class LensService {
           })
         : [];
 
+    // Answers stored for EVIDENCE_STEP do not complete an old-method report
+    const counted =
+      scoringSettings.model === 'LEGACY_SUM'
+        ? responses.filter((r) => r.source !== 'LENS')
+        : responses;
     const answeredIds = new Set<string>(
-      responses.map((r) => r.activityId).filter((id): id is string => Boolean(id)),
+      counted.map((r) => r.activityId).filter((id): id is string => Boolean(id)),
     );
     const answeredCount = answeredIds.size;
     const totalActiveStatements = activeActivities.length;
@@ -326,5 +355,44 @@ export class LensService {
       scoringModel: scoringSettings.model,
       results,
     };
+  }
+
+  /**
+   * Physical bands, by the Lens band limits and the Lens rule for who sees the number.
+   * URF_ADMIN gets every attribute; everyone else only the ones that have bands.
+   */
+  async getPhysicalResults(
+    personId: string,
+    options?: { viewerRole?: string; now?: Date },
+  ): Promise<PhysicalResultsResponse> {
+    const settings = await this.settingsService.getScoringSettings();
+    const evidenceStep = settings.model === 'EVIDENCE_STEP';
+    const isUrfAdmin = normalizeUserRole(options?.viewerRole) === 'URF_ADMIN';
+    const showNumbers = canSeeLensNumbers(options?.viewerRole);
+    const physical = await this.physicalRepository.findOne({ where: { personId } });
+
+    const attributes = isUrfAdmin ? PHYSICAL_ATTRIBUTES : BANDED_PHYSICAL_ATTRIBUTES;
+    const results = attributes.map((attribute): PhysicalResultEntry => {
+      const score = Number(physical?.data?.[attribute] ?? settings.start);
+      // The old sums keep no count of clear answers, so they never earn a band.
+      // shortcut: the count is from the last answer or recompute; replay the answers if it goes stale
+      const meta = evidenceStep ? physical?.meta?.[attribute] : undefined;
+      const band = getBand(score, meta?.clearCount12m ?? 0, settings);
+      const hideNumber = evidenceStep && band === 'UNDER_RESEARCH' && !isUrfAdmin;
+      return {
+        attribute,
+        band,
+        bandLabel: BAND_METADATA[band].label,
+        guidance: BAND_METADATA[band].guidance,
+        reCheckDue: isReCheckDue(
+          meta?.lastEvidenceAt ?? null,
+          options?.now ?? new Date(),
+          settings,
+        ),
+        ...(showNumbers ? { score: hideNumber ? null : score } : {}),
+      };
+    });
+
+    return { personId, scoringModel: settings.model, results };
   }
 }

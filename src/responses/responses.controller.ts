@@ -101,13 +101,17 @@ export class ResponsesController {
         profileHidden: maySetProfileHidden ? submitAnswerDto.profileHidden : undefined,
         recordedBy: callerId,
         delegatedObserver,
+        scoringModel: submitAnswerDto.scoringModel,
       },
     );
 
-    // Someone answering about another person never gets that person's scores back
+    // Someone answering about another person never gets that person's scores back,
+    // and physical scores go to nobody but URF_ADMIN here
     if (
       callerRole !== 'URF_ADMIN' &&
-      (result.scoringModel === 'EVIDENCE_STEP' || targetPersonId !== callerId)
+      (result.scoringModel !== undefined ||
+        targetPersonId !== callerId ||
+        result.domain === 'physical')
     ) {
       return {
         acknowledged: true,
@@ -115,6 +119,7 @@ export class ResponsesController {
         visitId: result.visitId,
         visitClosed: result.visitClosed,
         scoringModel: result.scoringModel,
+        ...(result.scoresUpdated === false ? { scoresUpdated: false } : {}),
       };
     }
 

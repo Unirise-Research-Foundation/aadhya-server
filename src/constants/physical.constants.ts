@@ -10,6 +10,13 @@ export const PHYSICAL_ATTRIBUTES = [
 
 export type PhysicalAttributeKey = (typeof PHYSICAL_ATTRIBUTES)[number];
 
+/** Attributes that parents, students and linked adults may see as a band (URF, 26 December 2026). */
+export const BANDED_PHYSICAL_ATTRIBUTES: ReadonlyArray<PhysicalAttributeKey> = [
+  'vision',
+  'hearing',
+  'movement',
+];
+
 const PHYSICAL_ATTRIBUTE_SET: ReadonlySet<string> = new Set(PHYSICAL_ATTRIBUTES);
 
 /**

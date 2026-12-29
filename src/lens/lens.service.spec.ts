@@ -57,6 +57,7 @@ describe('LensService & active-version question filtering', () => {
       responseRepo as any,
       intelligenceRepo as any,
       settingsService,
+      { findOne: jest.fn(async () => null) } as any,
     );
   };
 
@@ -90,6 +91,18 @@ describe('LensService & active-version question filtering', () => {
     });
 
     await expect(service.getReport('p1')).rejects.toThrow(UnprocessableEntityException);
+
+    // The missing answer, stored for the new method, does not complete an old-method report
+    const withNewMethodAnswer = buildService({
+      model: 'LEGACY_SUM',
+      requireAll64: true,
+      activities,
+      responses: [
+        ...partialResponses,
+        { id: 'r-new', activityId: activities[63].id, kind: 'ANSWER', source: 'LENS' } as Response,
+      ],
+    });
+    await expect(withNewMethodAnswer.getReport('p1')).rejects.toThrow(UnprocessableEntityException);
   });
 
   it('returns 200 in LEGACY_SUM mode once all active statements are answered (or when requireAll64 is false)', async () => {

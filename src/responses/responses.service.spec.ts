@@ -16,6 +16,7 @@ import {
   lensAnswerToEvent,
   type ScoringModel,
 } from '../scoring';
+import { buildLensViews } from '../scoring/lens-views';
 import type { SettingsService } from '../settings/settings.service';
 import { ResponsesService, VISIT_INACTIVITY_CLOSE_MS } from './responses.service';
 
@@ -414,6 +415,50 @@ describe('ResponsesService (B3 & B4)', () => {
     const r2 = await service.submitAnswer(musicalActivities[0].id, 4, personId);
     expect(r2.scores.musical).toBe(48);
     expect(db.responses).toHaveLength(1);
+  });
+
+  it('stores Lens page answers for EVIDENCE_STEP under LEGACY_SUM without touching the old scores', async () => {
+    const { service, db, setModel, seedLensAssessmentWithMusicalItems } =
+      createHarness('LEGACY_SUM');
+    const { musicalActivities } = seedLensAssessmentWithMusicalItems(8);
+    const [first, second] = musicalActivities;
+    const personId = 'person-1';
+    const lens = {
+      respondentRole: 'TEACHER' as const,
+      observerId: 't1',
+      scoringModel: 'EVIDENCE_STEP' as const,
+    };
+
+    await service.submitAnswer(first.id, 1, personId);
+    const oldRow = { ...db.responses[0] };
+    const stored = await service.submitAnswer(first.id, 5, personId, 5, lens);
+
+    expect(stored).toMatchObject({ scores: {}, scoringModel: 'LEGACY_SUM', scoresUpdated: false });
+    expect(db.intelligences[0].data.musical).toBe(55);
+    expect(db.responses).toHaveLength(2);
+    expect(db.responses[0]).toEqual(oldRow);
+    expect(db.responses[1]).toMatchObject({ source: 'LENS', answerCode: 5, observerId: 't1' });
+    // The old sum (55) must not leak into the new method's start score
+    expect(db.visits[0].scoreAtVisitStart?.mus).toBe(50);
+
+    // Answering the old way again changes the old row, not the new one
+    await service.submitAnswer(first.id, 2, personId);
+    expect(db.responses).toHaveLength(2);
+    expect(db.responses[1].answerCode).toBe(5);
+
+    // A later visit starts from the stored evidence: 50 -> 45
+    const later = new Date(Date.now() + 2 * VISIT_INACTIVITY_CLOSE_MS);
+    await service.submitAnswer(second.id, 1, personId, 5, {
+      ...lens,
+      now: later,
+    });
+    expect(db.visits[1].scoreAtVisitStart?.mus).toBeCloseTo(45, 6);
+
+    // Once URF switches, the stored answers count and the old one does not
+    setModel('EVIDENCE_STEP');
+    const views = buildLensViews(db.responses, DEFAULT_SCORING_SETTINGS, 30, later);
+    expect(views.mus.views).toHaveLength(1);
+    expect(views.mus.views[0]).toMatchObject({ respondentRole: 'TEACHER', clearCount12m: 2 });
   });
 
   it('reproduces P-09 Musical sequence (live 55.0, 59.5, 62.5 and multi-visit 74.7, 79.0, 66.6, 34.6)', async () => {

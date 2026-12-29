@@ -12,6 +12,11 @@ import type { ScoringBand, ScoringModel } from '../scoring';
 export interface LivingPlanPhysicalEntry {
   attribute: PhysicalAttributeKey;
   status: 'AVAILABLE' | 'UNDER_RESEARCH';
+  /** Only for attributes that have bands, or for URF_ADMIN. */
+  band?: ScoringBand;
+  bandLabel?: string;
+  guidance?: string;
+  /** URF_ADMIN, TEACHER and FACILITATOR only. */
   value?: number | null;
 }
 
@@ -54,10 +59,13 @@ export class PlanService {
     }
 
     const isUrfAdmin = normalizeUserRole(options?.viewerRole) === 'URF_ADMIN';
-    const [{ scoringModel, results: intelligences }, physical] = await Promise.all([
-      this.lensService.getResults(personId, options),
-      this.physicalRepository.findOne({ where: { personId } }),
-    ]);
+    const [{ scoringModel, results: intelligences }, physical, physicalResults] = await Promise.all(
+      [
+        this.lensService.getResults(personId, options),
+        this.physicalRepository.findOne({ where: { personId } }),
+        this.lensService.getPhysicalResults(personId, options),
+      ],
+    );
 
     const topStrengths = intelligences
       .filter((i) => i.top3)
@@ -78,8 +86,16 @@ export class PlanService {
         attribute: attr,
         status: hasVal ? 'AVAILABLE' : 'UNDER_RESEARCH',
       };
+      const result = physicalResults.results.find((r) => r.attribute === attr);
+      if (result) {
+        entry.band = result.band;
+        entry.bandLabel = result.bandLabel;
+        entry.guidance = result.guidance;
+      }
       if (isUrfAdmin) {
         entry.value = hasVal ? Number(raw) : null;
+      } else if (result?.score !== undefined) {
+        entry.value = hasVal ? result.score : null;
       }
       return entry;
     });

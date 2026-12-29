@@ -21,16 +21,20 @@ import { Physical } from '../entities/physical.entity';
 import { Response } from '../entities/response.entity';
 import { Visit } from '../entities/visit.entity';
 import { ProjectOStubGuardService } from '../project-o/project-o-guard.service';
+import { normalizeUserRole } from '../access/access.constants';
 import {
   applyBatch,
   countClearEventsInWindow,
   getBand,
   isReCheckDue,
   lensAnswerToEvent,
+  recompute,
   type RespondentRole,
   type ScoreMetaMap,
   type ScoringEvent,
+  type ScoringSettings,
 } from '../scoring';
+import { toRecomputeEvent } from '../scoring/scoring-recompute.service';
 import { SettingsService } from '../settings/settings.service';
 import { CreateResponseDto } from './dto/create-response.dto';
 import * as fs from 'fs';
@@ -55,6 +59,8 @@ export interface SubmitAnswerOptions {
   profileHidden?: boolean | null;
   recordedBy?: string | null;
   delegatedObserver?: boolean;
+  /** Store the answer for this method even while scoring.model is still LEGACY_SUM. */
+  scoringModel?: 'EVIDENCE_STEP';
   now?: Date;
 }
 
@@ -66,6 +72,8 @@ export interface SubmitAnswerResult {
   visitId?: string;
   visitClosed?: boolean;
   scoringModel?: 'LEGACY_SUM' | 'EVIDENCE_STEP';
+  /** False when the answer is stored but does not count until EVIDENCE_STEP is switched on. */
+  scoresUpdated?: boolean;
 }
 
 // Types for JSON-based activities (legacy)
@@ -295,14 +303,20 @@ export class ResponsesService {
 
   /**
    * Under EVIDENCE_STEP a non-admin gets only the answers they gave themselves, without scores.
-   * Other people's answers would let a student work out the separate views.
+   * Other people's answers would let a student work out the separate views. For the same reason
+   * LEGACY_SUM leaves out Lens answers stored for EVIDENCE_STEP. Physical scores are never sent.
    */
   async forViewer(
     rows: Response[],
     viewer?: { id: string; role?: string },
   ): Promise<Partial<Response>[]> {
     if (!(await this.settingsService.hidesRawScoresFrom(viewer?.role))) {
-      return rows;
+      if (normalizeUserRole(viewer?.role) === 'URF_ADMIN') {
+        return rows;
+      }
+      return rows
+        .filter((row) => row.source !== 'LENS')
+        .map((row) => (row.domain === 'physical' ? withoutScores(row) : row));
     }
     return rows
       .filter((row) => row.kind === 'ANSWER' && viewer && row.observerId === viewer.id)
@@ -336,7 +350,10 @@ export class ResponsesService {
     });
 
     const totalResponses = responses.length;
-    const totalScoreGained = responses.reduce((sum, r) => sum + (r.scoreChange || 0), 0);
+    const isAdmin = normalizeUserRole(viewerRole) === 'URF_ADMIN';
+    const totalScoreGained = responses
+      .filter((r) => isAdmin || r.domain !== 'physical')
+      .reduce((sum, r) => sum + (r.scoreChange || 0), 0);
     const totalTimeSpent = responses.reduce((sum, r) => sum + (r.timeSpentSeconds || 0), 0);
     const averageTimeSpent = totalResponses > 0 ? totalTimeSpent / totalResponses : 0;
 
@@ -391,7 +408,7 @@ export class ResponsesService {
     options?: SubmitAnswerOptions,
   ): Promise<SubmitAnswerResult> {
     const scoringModel = await this.settingsService.get('scoring.model');
-    if (scoringModel === 'EVIDENCE_STEP') {
+    if (scoringModel === 'EVIDENCE_STEP' || options?.scoringModel === 'EVIDENCE_STEP') {
       return this.submitAnswerEvidenceStep(
         activityId,
         optionValue,
@@ -444,7 +461,8 @@ export class ResponsesService {
     const scoreAdjustment = selectedOption.scoreAdjustment;
 
     const existingResponse = await this.responseRepository.findOne({
-      where: { personId, activityId },
+      // Answers stored for EVIDENCE_STEP have a source and must not be overwritten here
+      where: { personId, activityId, source: IsNull() },
       order: { createdAt: 'DESC' },
     });
 
@@ -582,6 +600,31 @@ export class ResponsesService {
     return record;
   }
 
+  /** Scores the stored evidence gives, for opening a visit while the score record holds old sums. */
+  private async replayScores(
+    manager: EntityManager,
+    personId: string,
+    physical: boolean,
+    settings: ScoringSettings,
+    now: Date,
+  ): Promise<Record<string, number>> {
+    const rows = await manager.getRepository(Response).find({
+      where: { personId },
+      relations: ['activity', 'visit'],
+    });
+    const keys = physical ? PHYSICAL_ATTRIBUTES : INTELLIGENCE_KEYS;
+    return Object.fromEntries(
+      keys.map((key) => {
+        const events = rows
+          .filter((row) => resolveKeyForResponse(row, physical) === key)
+          .map((row) => toRecomputeEvent(row, settings))
+          .filter((event) => event !== null);
+        const storageKey = physical ? key : toLegacyIntelligenceKey(key as IntelligenceKey);
+        return [storageKey, recompute(events, { settings, now }).score];
+      }),
+    );
+  }
+
   private async submitAnswerEvidenceStep(
     activityId: string,
     optionValue: number,
@@ -682,13 +725,19 @@ export class ResponsesService {
         storageKey = toLegacyIntelligenceKey(canonicalKey);
       }
 
-      // Row-level lock (SELECT ... FOR UPDATE) serializes concurrent updates for this person
-      const scoreRecord = await this.lockOrCreateScoreRecord(
-        manager,
-        physical,
-        personId,
-        settings.start,
-      );
+      // Row-level lock (SELECT ... FOR UPDATE) serializes concurrent updates for this person.
+      // Under LEGACY_SUM the score record holds the old sums, so it is neither read nor changed.
+      const scoreRecord =
+        settings.model === 'EVIDENCE_STEP'
+          ? await this.lockOrCreateScoreRecord(manager, physical, personId, settings.start)
+          : null;
+      if (!scoreRecord) {
+        await manager
+          .createQueryBuilder(Person, 'person')
+          .setLock('pessimistic_write')
+          .where('person.id = :personId', { personId })
+          .getOne();
+      }
 
       // Find open visit for (personId, assessmentId)
       let visit = await visitRepo.findOne({
@@ -731,14 +780,17 @@ export class ResponsesService {
       if (!visit) {
         // Capture scoreAtVisitStart at open
         const startSnapshot: Record<string, number> = {};
+        const startScores =
+          scoreRecord?.data ??
+          (await this.replayScores(manager, personId, physical, settings, now));
         if (physical) {
           for (const attr of PHYSICAL_ATTRIBUTES) {
-            startSnapshot[attr] = Number(scoreRecord.data[attr] ?? settings.start);
+            startSnapshot[attr] = Number(startScores[attr] ?? settings.start);
           }
         } else {
           for (const k of INTELLIGENCE_KEYS) {
             const legacy = toLegacyIntelligenceKey(k);
-            startSnapshot[k] = Number(scoreRecord.data[legacy] ?? settings.start);
+            startSnapshot[k] = Number(startScores[legacy] ?? settings.start);
           }
         }
 
@@ -767,7 +819,6 @@ export class ResponsesService {
         (r) => r.activityId === activity.id && (r.respondentRole ?? null) === respondentRole,
       );
 
-      const previousLiveScore = Number(scoreRecord.data[storageKey] ?? settings.start);
       let savedResponse: Response;
 
       if (existingInVisit) {
@@ -847,6 +898,38 @@ export class ResponsesService {
         this.logger.warn('URF_ADMIN submitted Lens answer on behalf of another observer (audited)');
       }
 
+      // Auto-close visit if all active statements in this assessment have been answered
+      if (activity.assessmentId) {
+        const rawActive = await activityRepo.find({
+          where: { assessmentId: activity.assessmentId, isActive: true },
+        });
+        const activeActivities = filterActiveActivitiesForVersion(
+          rawActive,
+          assessment?.activeVersion,
+        );
+        if (activeActivities.length > 0) {
+          const answeredIds = new Set(
+            visitResponses.map((r) => r.activityId).filter((id): id is string => Boolean(id)),
+          );
+          if (activeActivities.every((a) => answeredIds.has(a.id))) {
+            visit.closedAt = now;
+            await visitRepo.save(visit);
+          }
+        }
+      }
+
+      const domain = physical ? 'physical' : 'intelligence';
+      if (!scoreRecord) {
+        return {
+          scores: {},
+          domain,
+          visitId: visit.id,
+          visitClosed: visit.closedAt !== null,
+          scoringModel: settings.model,
+          scoresUpdated: false,
+        };
+      }
+
       // Recompute batch from scoreAtVisitStart for the affected key using current settings
       const validRespondentRoles = new Set<string>(['TEACHER', 'PARENT', 'FACILITATOR', 'STUDENT']);
       const batchEvents: ScoringEvent[] = [];
@@ -883,6 +966,7 @@ export class ResponsesService {
       const startScore = Number(visit.scoreAtVisitStart?.[canonicalKey] ?? settings.start);
       const newScore = applyBatch(startScore, batchEvents, settings);
 
+      const previousLiveScore = Number(scoreRecord.data[storageKey] ?? settings.start);
       savedResponse.previousScore = previousLiveScore;
       savedResponse.newScore = newScore;
       savedResponse.scoreChange = newScore - previousLiveScore;
@@ -937,29 +1021,9 @@ export class ResponsesService {
         : manager.getRepository(Intelligence);
       await (scoreRepo as Repository<any>).save(scoreRecord);
 
-      // Auto-close visit if all active statements in this assessment have been answered
-      if (activity.assessmentId) {
-        const rawActive = await activityRepo.find({
-          where: { assessmentId: activity.assessmentId, isActive: true },
-        });
-        const activeActivities = filterActiveActivitiesForVersion(
-          rawActive,
-          assessment?.activeVersion,
-        );
-        if (activeActivities.length > 0) {
-          const answeredIds = new Set(
-            visitResponses.map((r) => r.activityId).filter((id): id is string => Boolean(id)),
-          );
-          if (activeActivities.every((a) => answeredIds.has(a.id))) {
-            visit.closedAt = now;
-            await visitRepo.save(visit);
-          }
-        }
-      }
-
       return {
         scores: scoreRecord.data,
-        domain: physical ? 'physical' : 'intelligence',
+        domain,
         ...(physical ? {} : { intelligences: scoreRecord.data }),
         meta: scoreRecord.meta,
         visitId: visit.id,

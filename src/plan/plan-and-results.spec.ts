@@ -51,7 +51,10 @@ function makeCtx(
 
 const now = new Date('2026-12-17T00:00:00Z');
 
-function buildLensService() {
+function buildLensService(
+  model: 'LEGACY_SUM' | 'EVIDENCE_STEP' = 'EVIDENCE_STEP',
+  physical: Partial<Physical> | null = null,
+) {
   const responses = [
     ...lensAnswers('TEACHER', TEACHER_LINKED_ID, 'spa', Array(8).fill(1)),
     ...lensAnswers('PARENT', PARENT_LINKED_ID, 'spa', Array(8).fill(4)),
@@ -63,7 +66,7 @@ function buildLensService() {
     get: jest.fn(async () => 30),
     getScoringSettings: jest.fn(async () => ({
       ...DEFAULT_SCORING_SETTINGS,
-      model: 'EVIDENCE_STEP' as const,
+      model,
     })),
   } as unknown as SettingsService;
 
@@ -73,6 +76,7 @@ function buildLensService() {
     { find: jest.fn(async () => responses) } as any,
     { findOne: jest.fn() } as any,
     settingsService,
+    { findOne: jest.fn(async () => physical) } as any,
   );
 }
 
@@ -161,6 +165,87 @@ describe('E3: Lens results, Living Plan, and Employer consent-scoped rehearsal r
     });
   });
 
+  describe('GET /lens/:personId/physical', () => {
+    const meta = (clearCount12m: number) => ({
+      clearCount12m,
+      lastEvidenceAt: '2026-12-01T00:00:00Z',
+      band: 'GREEN' as const,
+      reCheckDue: false,
+    });
+    const physical = {
+      personId: STUDENT_ID,
+      data: { vision: 70, hearing: 29.9, movement: 90, smell: 80 },
+      meta: { vision: meta(5), hearing: meta(9), movement: meta(4), smell: meta(9) },
+    } as unknown as Physical;
+    const read = async (viewerRole: string, model?: 'LEGACY_SUM' | 'EVIDENCE_STEP') => {
+      const { results } = await buildLensService(model, physical).getPhysicalResults(STUDENT_ID, {
+        viewerRole,
+        now,
+      });
+      return Object.fromEntries(results.map((r) => [r.attribute, r]));
+    };
+    const mayRead = (id: string, role: string) =>
+      createAccessHarness().guard.canActivate(
+        makeCtx(LensController, LensController.prototype.getPhysicalResults, {
+          user: { id, role },
+          params: { personId: STUDENT_ID },
+        }),
+      );
+
+    it.each([
+      ['linked TEACHER', TEACHER_LINKED_ID, 'TEACHER'],
+      ['linked FACILITATOR', TEACHER_LINKED_ID, 'FACILITATOR'],
+      ['linked PARENT', PARENT_LINKED_ID, 'PARENT'],
+      ['STUDENT about themselves', STUDENT_ID, 'STUDENT'],
+      ['URF_ADMIN', EMPLOYER_ID, 'URF_ADMIN'],
+    ])('lets a %s in', async (_who, id, role) => {
+      await expect(mayRead(id, role)).resolves.toBe(true);
+    });
+
+    it.each([
+      ['TEACHER who is not linked', TEACHER_UNLINKED_ID, 'TEACHER'],
+      ['FACILITATOR who is not linked', TEACHER_UNLINKED_ID, 'FACILITATOR'],
+      ['PARENT who is not linked', PARENT_UNLINKED_ID, 'PARENT'],
+      ['STUDENT about someone else', TEACHER_UNLINKED_ID, 'STUDENT'],
+      ['EMPLOYER', EMPLOYER_ID, 'EMPLOYER'],
+    ])('refuses a %s', async (_who, id, role) => {
+      await expect(mayRead(id, role)).rejects.toThrow(ForbiddenException);
+    });
+
+    it('gives URF_ADMIN the number and band of every attribute', async () => {
+      const byKey = await read('URF_ADMIN');
+      expect(Object.keys(byKey)).toHaveLength(7);
+      expect(byKey.vision).toMatchObject({ score: 70, band: 'GREEN' });
+      expect(byKey.hearing).toMatchObject({ score: 29.9, band: 'RED' });
+      expect(byKey.movement).toMatchObject({ score: 90, band: 'UNDER_RESEARCH' });
+    });
+
+    it.each(['TEACHER', 'FACILITATOR'])(
+      'gives a %s number and band for the three banded attributes, but no number while under research',
+      async (role) => {
+        const byKey = await read(role);
+        expect(Object.keys(byKey)).toEqual(['vision', 'hearing', 'movement']);
+        expect(byKey.vision).toMatchObject({ score: 70, band: 'GREEN' });
+        expect(byKey.movement).toMatchObject({ score: null, band: 'UNDER_RESEARCH' });
+      },
+    );
+
+    it.each([
+      ['PARENT', 'EVIDENCE_STEP'],
+      ['STUDENT', 'EVIDENCE_STEP'],
+      ['PARENT', 'LEGACY_SUM'],
+      ['STUDENT', 'LEGACY_SUM'],
+    ] as const)('gives a %s the band without any number under %s', async (role, model) => {
+      const byKey = await read(role, model);
+      expect(Object.keys(byKey)).toEqual(['vision', 'hearing', 'movement']);
+      expect(byKey.vision.band).toBe(model === 'EVIDENCE_STEP' ? 'GREEN' : 'UNDER_RESEARCH');
+      for (const entry of Object.values(byKey)) {
+        expect(entry).not.toHaveProperty('score');
+        expect(Object.values(entry).some((value) => typeof value === 'number')).toBe(false);
+      }
+    });
+  });
+
   describe('GET /plan/:personId (Living Plan)', () => {
     const buildPlanService = () => {
       const person = { id: STUDENT_ID, name: 'Asha', deletedAt: null } as unknown as Person;
@@ -168,6 +253,7 @@ describe('E3: Lens results, Living Plan, and Employer consent-scoped rehearsal r
         id: 'phys-1',
         personId: STUDENT_ID,
         data: { vision: 80, movement: 70 },
+        meta: { vision: { clearCount12m: 6, lastEvidenceAt: '2026-12-01T00:00:00Z' } },
       } as unknown as Physical;
 
       return new PlanService(
@@ -175,7 +261,7 @@ describe('E3: Lens results, Living Plan, and Employer consent-scoped rehearsal r
           findOne: jest.fn(async ({ where }: any) => (where.id === STUDENT_ID ? person : null)),
         } as any,
         { findOne: jest.fn(async () => physical) } as any,
-        buildLensService(),
+        buildLensService('EVIDENCE_STEP', physical),
       );
     };
 
@@ -243,8 +329,18 @@ describe('E3: Lens results, Living Plan, and Employer consent-scoped rehearsal r
         expect(item.clearCount12m).toBeUndefined();
       }
       for (const phys of parentPlan.physical) {
-        expect(phys.value).toBeUndefined();
+        expect(phys).not.toHaveProperty('value');
       }
+      expect(parentPlan.physical.find((p) => p.attribute === 'vision')?.band).toBe('GREEN');
+
+      const teacherPlan = await planService.getLivingPlan(STUDENT_ID, {
+        viewerRole: 'TEACHER',
+        now,
+      });
+      const teacherPhysical = Object.fromEntries(teacherPlan.physical.map((p) => [p.attribute, p]));
+      expect(teacherPhysical.vision).toMatchObject({ band: 'GREEN', value: 80 });
+      expect(teacherPhysical.movement).toMatchObject({ band: 'UNDER_RESEARCH', value: null });
+      expect(teacherPhysical.smell).not.toHaveProperty('value');
 
       // Admin plan includes numeric scores
       const adminPlan = await planService.getLivingPlan(STUDENT_ID, {
@@ -293,7 +389,7 @@ describe('E3: Lens results, Living Plan, and Employer consent-scoped rehearsal r
         {
           findOne: jest.fn(async () => ({
             personId: STUDENT_ID,
-            data: { vision: 80, movement: 80 },
+            data: { vision: 10, movement: 80, hearing: 20 },
           })),
         } as any,
         new ProjectOStubGuardService(new IdentityService(), consentService),
@@ -335,6 +431,17 @@ describe('E3: Lens results, Living Plan, and Employer consent-scoped rehearsal r
       );
       expect(res.consentScope).toBe('SHOWING_TO_EMPLOYERS');
       expect(res.confirmedValuesOnly).toBe(true);
+
+      // No physical number, gap or hint of one reaches an employer
+      expect(res.physical).toEqual([]);
+      expect(res.physicalSuggestions).toEqual([]);
+      expect(res.requiredSupports).toHaveLength(1);
+      expect(JSON.stringify([res.requiredSupports, res.workplaceActions])).not.toMatch(/\d/);
+      const teacherRes = await allowedSvc.service.rehearse(
+        { personId: STUDENT_ID, roleId: 'R01', supports: [] },
+        { viewerRole: 'TEACHER' },
+      );
+      expect(teacherRes.physical.find((p) => p.attr === 'vision')?.value).toBe(10);
 
       const deniedSvc = buildTwinWorks(false);
       await expect(

@@ -6,6 +6,7 @@ import { Intelligence } from '../entities/intelligence.entity';
 import { LensAssessment } from '../entities/lens-assessment.entity';
 import { LensConsent } from '../entities/lens-consent.entity';
 import { Person } from '../entities/person.entity';
+import { Physical } from '../entities/physical.entity';
 import { Response } from '../entities/response.entity';
 import { SettingsModule } from '../settings/settings.module';
 import { LensAssessmentsController } from './lens-assessments.controller';
@@ -27,6 +28,7 @@ import { LensScoringService } from './scoring.service';
       LensAssessment,
       LensConsent,
       Person,
+      Physical,
     ]),
     SettingsModule,
   ],

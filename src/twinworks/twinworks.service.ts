@@ -40,6 +40,17 @@ export interface RehearseOptions {
   viewerRole?: string;
 }
 
+/** Employers see no physical scores: keep what the workplace must change, drop values and gaps. */
+function withoutPhysicalScores(result: RehearseResult): RehearseResult {
+  return {
+    ...result,
+    physical: [],
+    physicalSuggestions: [],
+    requiredSupports: result.requiredSupports.map((line) => ({ ...line, reason: 'Safety alarms' })),
+    workplaceActions: result.workplaceActions.map((line) => ({ ...line, reason: 'Safety alarms' })),
+  };
+}
+
 function minimumsForRole(groups: PhysicalMinimumGroups, roleId: string): Role['physicalMinimums'] {
   return Object.values(groups).find((group) => group.roles.includes(roleId))?.minimums ?? {};
 }
@@ -173,7 +184,7 @@ export class TwinWorksService {
       roleId: role.id,
       roleName: role.name,
       stream: role.stream,
-      ...result,
+      ...(isEmployer ? withoutPhysicalScores(result) : result),
       idStub: guardResult.idStub,
       consentStub: guardResult.consentStub,
       consentScope,

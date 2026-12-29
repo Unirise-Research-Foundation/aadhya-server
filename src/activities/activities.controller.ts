@@ -20,6 +20,7 @@ import { UpdateActivityDto } from './dto/update-activity.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { PermissionsGuard } from '../access/permissions.guard';
+import { normalizeUserRole } from '../access/access.constants';
 import { SettingsService } from '../settings/settings.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 
@@ -36,6 +37,13 @@ export class ActivitiesController {
   private async assertMaySeeRawScores(user: any): Promise<void> {
     if (await this.settingsService.hidesRawScoresFrom(user?.role)) {
       throw new ForbiddenException('Scores are not shown here; read the bands from lens results');
+    }
+  }
+
+  /** Everyone else reads the bands from GET /lens/:personId/physical, under both models. */
+  private assertMaySeePhysicalScores(user: any): void {
+    if (normalizeUserRole(user?.role) !== 'URF_ADMIN') {
+      throw new ForbiddenException('Physical scores are not shown here; read the physical bands');
     }
   }
 
@@ -79,7 +87,7 @@ export class ActivitiesController {
     @Param('personId', new ParseUUIDPipe()) personId: string,
     @CurrentUser() user: any,
   ) {
-    await this.assertMaySeeRawScores(user);
+    this.assertMaySeePhysicalScores(user);
     return this.activitiesService.getPhysical(personId);
   }
 
@@ -87,7 +95,7 @@ export class ActivitiesController {
   @Version('1')
   @UseGuards(JwtAuthGuard)
   async getMyPhysical(@CurrentUser() user: any) {
-    await this.assertMaySeeRawScores(user);
+    this.assertMaySeePhysicalScores(user);
     return this.activitiesService.getPhysical(user.id);
   }
 

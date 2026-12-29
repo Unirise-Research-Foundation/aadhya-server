@@ -40,4 +40,15 @@ export class LensController {
   ) {
     return this.lensService.getResults(personId, { viewerRole: user?.role });
   }
+
+  @Get(':personId/physical')
+  @Version('1')
+  @UseGuards(PermissionsGuard)
+  @RequirePermission('lens.read', { personIdSource: 'params' })
+  async getPhysicalResults(
+    @Param('personId', new ParseUUIDPipe()) personId: string,
+    @CurrentUser() user: any,
+  ) {
+    return this.lensService.getPhysicalResults(personId, { viewerRole: user?.role });
+  }
 }

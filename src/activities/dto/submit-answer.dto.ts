@@ -37,4 +37,9 @@ export class SubmitAnswerDto {
   @IsOptional()
   @IsBoolean()
   profileHidden?: boolean;
+
+  /** The Lens page asks for the new method while scoring.model is still LEGACY_SUM. */
+  @IsOptional()
+  @IsIn(['EVIDENCE_STEP'])
+  scoringModel?: 'EVIDENCE_STEP';
 }

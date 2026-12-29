@@ -43,12 +43,30 @@ describe('Raw scores on the older routes', () => {
     ).resolves.toEqual({ intelligences: { musical: 55 } });
   });
 
-  it('stay unchanged under LEGACY_SUM', async () => {
+  it('stay unchanged under LEGACY_SUM, except physical scores', async () => {
     const controller = new ActivitiesController(activities as any, settingsFor('LEGACY_SUM'));
     await expect(controller.getMyIntelligences(student)).resolves.toBeDefined();
+    await expect(controller.getMyPhysical(student)).rejects.toThrow(ForbiddenException);
+    await expect(controller.getPhysical('s1', student)).rejects.toThrow(ForbiddenException);
+    await expect(
+      controller.getPhysical('s1', { id: 'a1', role: 'URF_ADMIN' }),
+    ).resolves.toBeDefined();
     await expect(responsesFor('LEGACY_SUM').forViewer([row, teacherRow], student)).resolves.toEqual(
       [row, teacherRow],
     );
+  });
+
+  it('keep physical scores and new-method Lens answers from a student under LEGACY_SUM', async () => {
+    const service = responsesFor('LEGACY_SUM');
+    const physicalRow = { ...row, domain: 'physical' };
+    const lensRow = { ...teacherRow, source: 'LENS' };
+    const [shown, ...others] = await service.forViewer([physicalRow, lensRow], student);
+    expect(others).toEqual([]);
+    expect(shown).not.toHaveProperty('newScore');
+    expect(shown).not.toHaveProperty('scoreChange');
+    await expect(
+      service.forViewer([physicalRow, lensRow], { id: 'a1', role: 'URF_ADMIN' }),
+    ).resolves.toEqual([physicalRow, lensRow]);
   });
 
   it("and answers by other people are removed from a student's own record under EVIDENCE_STEP", async () => {
