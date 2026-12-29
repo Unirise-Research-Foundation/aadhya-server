@@ -27,8 +27,6 @@ describe('Raw scores on the older routes', () => {
     new ResponsesService(
       { find: jest.fn(async () => rows) } as any,
       {} as any,
-      {} as any,
-      {} as any,
       settingsFor(model),
       {} as any,
       {} as any,

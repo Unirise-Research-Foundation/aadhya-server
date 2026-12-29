@@ -1,4 +1,4 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { LensAssessment } from '../entities/lens-assessment.entity';
 import { LensConsent } from '../entities/lens-consent.entity';
 import { Person } from '../entities/person.entity';
@@ -15,9 +15,28 @@ describe('LensAssessmentsService Vertical Slice', () => {
 
   const teacher = { id: '110e8400-e29b-41d4-a716-446655440001', role: 'TEACHER' };
 
+  const SAMPLE_CONSENT = {
+    studentId: 'GA-05-DEM-00107-1',
+    school: 'DEM',
+    sample: true,
+    scopes: [],
+    withdrawnAt: null,
+  } as Partial<LensConsent>;
+
   const createService = () => {
     const store = new Map<string, LensAssessment>();
-    const mockAssessmentRepo = {
+    // One transaction at a time, as the row lock makes it for one sheet
+    let queue: Promise<unknown> = Promise.resolve();
+    const manager = {
+      getRepository: () => mockAssessmentRepo,
+      transaction: (work: (m: unknown) => Promise<unknown>) => {
+        const run = queue.then(() => work(manager));
+        queue = run.catch(() => undefined);
+        return run;
+      },
+    };
+    const mockAssessmentRepo: any = {
+      manager,
       create: jest.fn((data: Partial<LensAssessment>) => ({
         id: '660e8400-e29b-41d4-a716-446655440001',
         createdAt: new Date(),
@@ -28,7 +47,10 @@ describe('LensAssessmentsService Vertical Slice', () => {
         store.set(entity.id, { ...entity });
         return store.get(entity.id)!;
       }),
-      findOne: jest.fn(async ({ where }: { where: { id: string } }) => store.get(where.id) ?? null),
+      findOne: jest.fn(async ({ where }: { where: { id: string } }) => {
+        const row = store.get(where.id);
+        return row ? { ...row } : null;
+      }),
     };
     const mockConsentRepo = {
       findOne: jest.fn(),
@@ -138,16 +160,79 @@ describe('LensAssessmentsService Vertical Slice', () => {
     expect((completed.scoring as ScoringResult).top3[0]).toBe('N');
   });
 
+  describe('one sheet', () => {
+    const personId = '550e8400-e29b-41d4-a716-446655440000';
+    const start = (extra: object = {}) => ({
+      instrumentCode: 'EBA_OBS',
+      subjectPersonId: personId,
+      respondentRole: 'TEACHER' as const,
+      observerCode: 'T-A',
+      ...extra,
+    });
+
+    it('cannot be started without consent, also when no student ID is sent', async () => {
+      const { service, mockConsentRepo, mockPersonRepo, mockAssessmentRepo } = createService();
+      mockPersonRepo.findOne.mockResolvedValueOnce({ id: personId } as Person);
+      await expect(service.startAssessment(start(), teacher)).rejects.toThrow(ConsentRequiredError);
+
+      // The ID on the student's record is used
+      const known = { id: personId, metadata: { studentId: 'GA-05-DEM-00107-1' } };
+      mockPersonRepo.findOne.mockResolvedValue(known as unknown as Person);
+      mockConsentRepo.findOne.mockResolvedValue(null);
+      await expect(service.startAssessment(start(), teacher)).rejects.toThrow(ConsentRequiredError);
+      // Consent given by another student does not help
+      await expect(
+        service.startAssessment(start({ subjectStudentId: 'GA-05-DEM-00108-9' }), teacher),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockAssessmentRepo.save).not.toHaveBeenCalled();
+
+      mockConsentRepo.findOne.mockResolvedValue(SAMPLE_CONSENT);
+      await expect(service.startAssessment(start(), teacher)).resolves.toMatchObject({
+        subjectStudentId: 'GA-05-DEM-00107-1',
+      });
+    });
+
+    it('keeps answers that arrive at the same time, and can be completed once', async () => {
+      const { service, mockConsentRepo, mockPersonRepo, mockAssessmentRepo } = createService();
+      mockPersonRepo.findOne.mockResolvedValue({ id: personId } as Person);
+      mockConsentRepo.findOne.mockResolvedValue(SAMPLE_CONSENT);
+      const { id } = await service.startAssessment(
+        start({ subjectStudentId: 'GA-05-DEM-00107-1' }),
+        teacher,
+      );
+
+      const { items } = seedService.getInstrumentSeed('EBA_OBS');
+      await Promise.all(
+        items.map(({ itemKey }) =>
+          service.submitAnswer({ assessmentId: id, itemKey, responseCode: 1 }, teacher),
+        ),
+      );
+      const { answers } = await service.getAssessment(id, teacher);
+      expect(Object.keys(answers)).toHaveLength(64);
+      expect(mockAssessmentRepo.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({ lock: { mode: 'pessimistic_write' } }),
+      );
+
+      const results = await Promise.allSettled([
+        service.completeAssessment({ assessmentId: id }, teacher),
+        service.completeAssessment({ assessmentId: id }, teacher),
+      ]);
+      expect(results.map((r) => r.status)).toEqual(['fulfilled', 'rejected']);
+    });
+  });
+
   it('keeps records to whoever started them, derives the respondent role and hides numbers from parents', async () => {
-    const { service, mockPersonRepo, mockAccessService } = createService();
+    const { service, mockConsentRepo, mockPersonRepo, mockAccessService } = createService();
     const parent = { id: '220e8400-e29b-41d4-a716-446655440002', role: 'PARENT' };
     const personId = '550e8400-e29b-41d4-a716-446655440000';
     mockPersonRepo.findOne.mockResolvedValue({ id: personId } as Person);
+    mockConsentRepo.findOne.mockResolvedValue(SAMPLE_CONSENT);
 
     const started = await service.startAssessment(
       {
         instrumentCode: 'EBA_OBS',
         subjectPersonId: personId,
+        subjectStudentId: 'GA-05-DEM-00107-1',
         respondentRole: 'TEACHER',
         observerCode: 'P-1',
       },

@@ -26,11 +26,17 @@ import {
   BAND_METADATA,
   getBand,
   isReCheckDue,
+  recompute,
   type ScoringBand,
   type ScoringModel,
   type ScoringSettings,
 } from '../scoring';
 import { buildLensViews, type LensView } from '../scoring/lens-views';
+import {
+  isPhysicalResponse,
+  resolvePhysicalKeyForResponse,
+  toRecomputeEvent,
+} from '../scoring/scoring-recompute.service';
 import { SettingsService } from '../settings/settings.service';
 import { LENS_ASSESSMENT_CODE } from './lens.constants';
 
@@ -361,29 +367,41 @@ export class LensService {
     const evidenceStep = settings.model === 'EVIDENCE_STEP';
     const isUrfAdmin = normalizeUserRole(options?.viewerRole) === 'URF_ADMIN';
     const showNumbers = canSeeLensNumbers(options?.viewerRole);
+    const now = options?.now ?? new Date();
     const physical = await this.physicalRepository.findOne({ where: { personId } });
+    // Counted now, not read from meta: answers stop counting after 12 months without a new one
+    const answers = evidenceStep
+      ? (
+          await this.responseRepository.find({
+            where: { personId },
+            relations: ['activity', 'visit'],
+          })
+        ).filter(isPhysicalResponse)
+      : [];
 
     const attributes = isUrfAdmin ? PHYSICAL_ATTRIBUTES : BANDED_PHYSICAL_ATTRIBUTES;
     const results = attributes.map((attribute): PhysicalResultEntry => {
       // The old sums keep no count of clear answers, so they never earn a band.
-      // shortcut: the count is from the last answer or recompute; replay the answers if it goes stale
+      const { clearCount12m, lastEvidenceAt } = recompute(
+        answers
+          .filter((answer) => resolvePhysicalKeyForResponse(answer) === attribute)
+          .map((answer) => toRecomputeEvent(answer, settings))
+          .filter((event) => event !== null),
+        { settings, now },
+      );
       const meta = evidenceStep ? physical?.meta?.[attribute] : undefined;
       // Without meta the number is an old sum, which the new scoring does not show.
       // shortcut: both methods share this one number, so going back to the old scoring shows the new one
       const stored = evidenceStep && !meta ? undefined : physical?.data?.[attribute];
       const score = Number(stored ?? settings.start);
-      const band = getBand(score, meta?.clearCount12m ?? 0, settings);
+      const band = getBand(score, clearCount12m, settings);
       const hideNumber = evidenceStep && band === 'UNDER_RESEARCH' && !isUrfAdmin;
       return {
         attribute,
         band,
         bandLabel: BAND_METADATA[band].label,
         guidance: BAND_METADATA[band].guidance,
-        reCheckDue: isReCheckDue(
-          meta?.lastEvidenceAt ?? null,
-          options?.now ?? new Date(),
-          settings,
-        ),
+        reCheckDue: isReCheckDue(lastEvidenceAt, now, settings),
         ...(showNumbers ? { score: hideNumber ? null : score } : {}),
       };
     });

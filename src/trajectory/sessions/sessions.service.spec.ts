@@ -627,6 +627,64 @@ describe('SessionsService.recordObservation', () => {
     expect(db.intelligences[0].data.NATURALISTIC).toBe(62);
   });
 
+  it('counts a session after a change by hand made earlier the same day', async () => {
+    const { db, service } = createHarness('EVIDENCE_STEP');
+    db.responses.push({
+      id: 'by-hand',
+      personId: PERSON_1_ID,
+      domain: 'intelligence',
+      attribute: 'nat',
+      kind: 'OVERRIDE',
+      source: 'OVERRIDE',
+      setValue: 30,
+      metadata: { answeredAt: '2026-11-24T09:00:00.000Z' },
+      createdAt: new Date('2026-11-24T09:00:00Z'),
+    } as unknown as Response);
+    const record = (now: string, nat: 2 | 3) =>
+      service.recordObservation(
+        {
+          personId: PERSON_1_ID,
+          sessionDate: '2026-11-24',
+          sessionCode: 'S1',
+          role: 'Waterer & checker',
+          observerId: OBSERVER_A_ID,
+          profileHidden: true,
+          scores: { nat },
+        },
+        { now: new Date(now) },
+      );
+
+    // 30 + 10% of 70
+    const sameDay = await record('2026-11-24T15:00:00Z', 3);
+    expect(round1(sameDay.intelligence!.data.NATURALISTIC)).toBe(37);
+    // Corrected days later, it still took place after the change by hand: 30 + 5% of 70
+    const corrected = await record('2026-11-27T15:00:00Z', 2);
+    expect(round1(corrected.intelligence!.data.NATURALISTIC)).toBe(33.5);
+    expect(db.visits).toHaveLength(1);
+  });
+
+  it('refuses a session in the future, but not one that is already today further east', async () => {
+    const { db, service } = createHarness('EVIDENCE_STEP');
+    const record = (now: string) =>
+      service.recordObservation(
+        {
+          personId: PERSON_1_ID,
+          sessionDate: '2026-11-24',
+          sessionCode: 'S1',
+          role: 'Waterer & checker',
+          observerId: OBSERVER_A_ID,
+          profileHidden: true,
+          scores: { nat: 3 },
+        },
+        { now: new Date(now) },
+      );
+    await expect(record('2026-11-23T09:59:00Z')).rejects.toThrow(BadRequestException);
+    expect(db.responses).toHaveLength(0);
+    // 24 November, 01:30 in India; the note counts at once
+    const early = await record('2026-11-23T20:00:00Z');
+    expect(early.intelligence!.meta.NATURALISTIC.clearCount12m).toBe(1);
+  });
+
   it('throws 404 NotFoundException when personId does not exist', async () => {
     const { service } = createHarness('EVIDENCE_STEP');
     await expect(

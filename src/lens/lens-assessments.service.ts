@@ -69,28 +69,31 @@ export class LensAssessmentsService {
       throw new NotFoundException(`Person with ID ${dto.subjectPersonId} not found`);
     }
 
-    if (dto.subjectStudentId) {
-      const consent = await this.consentRepository.findOne({
-        where: { studentId: dto.subjectStudentId, deletedAt: IsNull() },
-      });
-      this.projectOService.assertAssessmentConsent(
-        consent
-          ? {
-              studentId: consent.studentId,
-              school: consent.school,
-              scopes: consent.scopes,
-              sample: consent.sample,
-              withdrawnAt: consent.withdrawnAt,
-            }
-          : null,
-      );
+    const ownStudentId: string | undefined = person.metadata?.studentId?.trim().toUpperCase();
+    if (ownStudentId && dto.subjectStudentId && ownStudentId !== dto.subjectStudentId) {
+      throw new BadRequestException('subjectStudentId belongs to another student');
     }
+    const studentId = ownStudentId || dto.subjectStudentId;
+    const consent = studentId
+      ? await this.consentRepository.findOne({ where: { studentId, deletedAt: IsNull() } })
+      : null;
+    this.projectOService.assertAssessmentConsent(
+      consent
+        ? {
+            studentId: consent.studentId,
+            school: consent.school,
+            scopes: consent.scopes,
+            sample: consent.sample,
+            withdrawnAt: consent.withdrawnAt,
+          }
+        : null,
+    );
 
     const assessment = this.assessmentRepository.create({
       instrumentCode: seed.instrument.code,
       instrumentVersion: seed.instrument.version,
       subjectPersonId: dto.subjectPersonId,
-      subjectStudentId: dto.subjectStudentId ?? null,
+      subjectStudentId: studentId ?? null,
       // Only admins may record on behalf of another role
       respondentRole: RESPONDENT_BY_ROLE[normalizeUserRole(actor.role)!] ?? dto.respondentRole,
       observerCode: dto.observerCode,
@@ -108,27 +111,23 @@ export class LensAssessmentsService {
   }
 
   async submitAnswer(dto: SubmitLensAnswerDto, actor: LensActor) {
-    const assessment = await this.findForActor(dto.assessmentId, actor);
-    if (assessment.status === 'completed') {
-      throw new BadRequestException('Completed Lens assessment cannot be modified');
-    }
-
-    const seed = this.lensInstrumentService.getInstrumentSeed(assessment.instrumentCode);
+    const { instrumentCode } = await this.findForActor(dto.assessmentId, actor);
+    const seed = this.lensInstrumentService.getInstrumentSeed(instrumentCode);
     const validItem = seed.items.some((item) => item.itemKey === dto.itemKey);
     if (!validItem) {
       throw new BadRequestException(
-        `Unknown itemKey ${dto.itemKey} for instrument ${assessment.instrumentCode}`,
+        `Unknown itemKey ${dto.itemKey} for instrument ${instrumentCode}`,
       );
     }
 
     this.lensScoringService.pointsForCode(dto.responseCode);
 
-    const updatedAnswers = {
-      ...(assessment.answers ?? {}),
-      [dto.itemKey]: dto.responseCode,
-    };
-    assessment.answers = updatedAnswers;
-    const saved = await this.assessmentRepository.save(assessment);
+    const saved = await this.changeOpenAssessment(dto.assessmentId, (assessment) => {
+      assessment.answers = {
+        ...(assessment.answers ?? {}),
+        [dto.itemKey]: dto.responseCode,
+      };
+    });
 
     return {
       assessmentId: saved.id,
@@ -140,27 +139,26 @@ export class LensAssessmentsService {
   }
 
   async completeAssessment(dto: CompleteLensAssessmentDto, actor: LensActor) {
-    const assessment = await this.findForActor(dto.assessmentId, actor);
-    const seed = this.lensInstrumentService.getInstrumentSeed(assessment.instrumentCode);
+    const { instrumentCode } = await this.findForActor(dto.assessmentId, actor);
+    const seed = this.lensInstrumentService.getInstrumentSeed(instrumentCode);
 
-    const scoring = this.lensScoringService.scoreAssessment({
-      instrument: seed.instrument,
-      items: seed.items,
-      answers: assessment.answers ?? {},
-      bands: seed.bands,
-      options: { allowSkippedItems: false },
+    const saved = await this.changeOpenAssessment(dto.assessmentId, (assessment) => {
+      assessment.result = this.lensScoringService.scoreAssessment({
+        instrument: seed.instrument,
+        items: seed.items,
+        answers: assessment.answers ?? {},
+        bands: seed.bands,
+        options: { allowSkippedItems: false },
+      });
+      assessment.status = 'completed';
+      assessment.completedAt = new Date();
     });
-
-    assessment.status = 'completed';
-    assessment.result = scoring;
-    assessment.completedAt = new Date();
-    const saved = await this.assessmentRepository.save(assessment);
 
     return {
       assessmentId: saved.id,
       status: saved.status,
       completedAt: saved.completedAt,
-      scoring: resultForRole(scoring, actor.role),
+      scoring: resultForRole(saved.result!, actor.role),
     };
   }
 
@@ -170,6 +168,28 @@ export class LensAssessmentsService {
       ...assessment,
       result: assessment.result ? resultForRole(assessment.result, actor.role) : null,
     };
+  }
+
+  /** Locks the sheet while it changes, so answers sent at the same time are all kept. */
+  private async changeOpenAssessment(
+    id: string,
+    change: (assessment: LensAssessment) => void,
+  ): Promise<LensAssessment> {
+    return this.assessmentRepository.manager.transaction(async (manager) => {
+      const repository = manager.getRepository(LensAssessment);
+      const assessment = await repository.findOne({
+        where: { id, deletedAt: IsNull() },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!assessment) {
+        throw new NotFoundException(`Lens assessment with ID ${id} not found`);
+      }
+      if (assessment.status === 'completed') {
+        throw new BadRequestException('Completed Lens assessment cannot be modified');
+      }
+      change(assessment);
+      return repository.save(assessment);
+    });
   }
 
   /** Only the person who started an assessment, or an admin, may open it, and only while linked. */

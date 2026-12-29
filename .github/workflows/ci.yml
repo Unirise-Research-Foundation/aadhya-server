@@ -32,26 +32,8 @@ jobs:
       - name: Run unit tests
         run: pnpm exec jest --ci
 
-      - name: Check ESLint on Lens & repaired files
-        run: >-
-          pnpm exec eslint
-          src/lens/**/*.ts
-          src/entities/lens-*.ts
-          src/migrations/1768500500000-CreateLensTables.ts
-          src/common/filters/global-exception.filter*.ts
-          src/app.controller.spec.ts
-          src/app.module.ts
-          src/person/person.service.spec.ts
-          src/person/person.controller.spec.ts
+      - name: Check ESLint
+        run: pnpm exec eslint "src/**/*.ts" "test/**/*.ts"
 
-      - name: Check Prettier on Lens & repaired files
-        run: >-
-          pnpm exec prettier --check
-          src/lens/**/*.ts
-          src/entities/lens-*.ts
-          src/migrations/1768500500000-CreateLensTables.ts
-          src/common/filters/global-exception.filter*.ts
-          src/app.controller.spec.ts
-          src/app.module.ts
-          src/person/person.service.spec.ts
-          src/person/person.controller.spec.ts
+      - name: Check Prettier
+        run: pnpm exec prettier --check "src/**/*.ts" "test/**/*.ts"

@@ -152,10 +152,17 @@ export class ResponsesController {
   async getMyResponses(
     @CurrentUser() user: any,
     @Query('personId', new ParseUUIDPipe({ optional: true })) personId?: string,
+    @Query('scoringModel') scoringModel?: string,
   ) {
     const callerId: string = user.id ?? user.sub;
-    if (personId && personId !== callerId) {
-      return await this.responsesService.findOwnAnswersAbout(personId, callerId);
+    // The Lens page asks for its own answers, also while the old scoring is on
+    const forLens = scoringModel === 'EVIDENCE_STEP';
+    if (forLens || (personId && personId !== callerId)) {
+      return await this.responsesService.findOwnAnswersAbout(
+        personId ?? callerId,
+        callerId,
+        forLens,
+      );
     }
     const rows = await this.responsesService.findByPerson(callerId);
     return await this.responsesService.forViewer(rows, user);

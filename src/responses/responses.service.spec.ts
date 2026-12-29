@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import type { DataSource, FindOperator } from 'typeorm';
 import { Activity } from '../entities/activity.entity';
 import { Assessment } from '../entities/assessment.entity';
@@ -321,8 +321,6 @@ function createHarness(initialModel: ScoringModel = 'EVIDENCE_STEP') {
 
   const service = new ResponsesService(
     responseRepo as any,
-    intelligenceRepo as any,
-    physicalRepo as any,
     activityRepo as any,
     settingsService,
     dataSource,
@@ -399,7 +397,7 @@ function createHarness(initialModel: ScoringModel = 'EVIDENCE_STEP') {
 
 describe('ResponsesService (B3 & B4)', () => {
   it('keeps LEGACY_SUM path completely unchanged (base 50 + scoreAdjustment, delta on re-answer)', async () => {
-    const { service, db, dataSource, seedLensAssessmentWithMusicalItems } =
+    const { service, db, lockCalls, seedLensAssessmentWithMusicalItems } =
       createHarness('LEGACY_SUM');
     const { musicalActivities } = seedLensAssessmentWithMusicalItems(8);
     const personId = 'person-legacy';
@@ -409,13 +407,48 @@ describe('ResponsesService (B3 & B4)', () => {
     expect(r1.scores.musical).toBe(55);
     expect(r1.intelligences?.musical).toBe(55);
     expect(db.visits).toHaveLength(0);
-    expect(dataSource.transaction).not.toHaveBeenCalled();
+    // The score row is locked, so two answers at the same time cannot overwrite each other
+    expect(lockCalls).toContainEqual({ entity: Intelligence, mode: 'pessimistic_write' });
+    expect(db.intelligences[0].data).not.toHaveProperty('MUSICAL');
+    expect(db.intelligences[0].meta ?? null).toBeNull();
 
     // Change answer on same activity to Option 4 (scoreAdjustment = -2) -> delta = -7 -> 48
     const r2 = await service.submitAnswer(musicalActivities[0].id, 4, personId);
     expect(r2.scores.musical).toBe(48);
     expect(db.responses).toHaveLength(1);
   });
+
+  it('stores an old-scoring answer to a question without an attribute under its domain', async () => {
+    const { service, db, seedLensAssessmentWithMusicalItems } = createHarness('LEGACY_SUM');
+    const [activity] = seedLensAssessmentWithMusicalItems(1).musicalActivities;
+    activity.attribute = null as any;
+    await service.submitAnswer(activity.id, 1, 'person-legacy');
+    // The database refuses a response without an attribute
+    expect(db.responses[0].attribute).toBe('intelligence');
+  });
+
+  it.each(['LEGACY_SUM', 'EVIDENCE_STEP'] as const)(
+    'refuses answers to retired statements under %s',
+    async (model) => {
+      const { service, db, seedLensAssessmentWithMusicalItems } = createHarness(model);
+      const { assessment, musicalActivities } = seedLensAssessmentWithMusicalItems(4);
+      const [retired, replaced, notYet, current] = musicalActivities;
+      retired.isActive = false;
+      assessment.activeVersion = 2;
+      db.activities.push({ ...replaced, id: 'act-newer', version: 2 });
+      notYet.version = 3;
+
+      for (const activity of [retired, replaced, notYet]) {
+        await expect(service.submitAnswer(activity.id, 1, 'person-1')).rejects.toThrow(
+          BadRequestException,
+        );
+      }
+      expect(db.responses).toHaveLength(0);
+      for (const id of ['act-newer', current.id]) {
+        await expect(service.submitAnswer(id, 1, 'person-1')).resolves.toBeDefined();
+      }
+    },
+  );
 
   it('stores Lens page answers for EVIDENCE_STEP under LEGACY_SUM without touching the old scores', async () => {
     const { service, db, setModel, seedLensAssessmentWithMusicalItems } =

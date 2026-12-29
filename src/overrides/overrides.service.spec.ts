@@ -236,6 +236,7 @@ function createOverridesHarness(model: 'LEGACY_SUM' | 'EVIDENCE_STEP' = 'EVIDENC
     physicalRepo as any,
     new ProjectOStubGuardService(new IdentityService(), new ConsentService()),
     settingsService,
+    { getPhysicalResults: async () => ({ scoringModel: 'LEGACY_SUM', results: [] }) } as any,
   );
 
   return { db, service, twinWorksService, lockCalls };

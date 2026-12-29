@@ -5,6 +5,7 @@ import { Person } from '../entities/person.entity';
 import { Physical } from '../entities/physical.entity';
 import { Role } from '../entities/role.entity';
 import { Support } from '../entities/support.entity';
+import { LensModule } from '../lens/lens.module';
 import { ProjectOModule } from '../project-o/project-o.module';
 import { SettingsModule } from '../settings/settings.module';
 import { TwinWorksController } from './twinworks.controller';
@@ -16,6 +17,7 @@ import { TwinWorksService } from './twinworks.service';
     TypeOrmModule.forFeature([Role, Support, Person, Intelligence, Physical]),
     ProjectOModule,
     SettingsModule,
+    LensModule,
   ],
   controllers: [TwinWorksController],
   providers: [TwinWorksService, TwinWorksSeedService],

@@ -70,6 +70,8 @@ export interface RecordSessionObservationOptions {
   includeIntelligence?: boolean;
 }
 
+const HOUR_MS = 60 * 60 * 1000;
+
 const VALID_INTELLIGENCE_KEY_SET: ReadonlySet<string> = new Set(INTELLIGENCE_KEYS);
 
 @Injectable()
@@ -198,6 +200,12 @@ export class SessionsService {
     if (!(now instanceof Date) || Number.isNaN(now.getTime())) {
       throw new BadRequestException('Invalid observation timestamp');
     }
+    // A day starts up to 14 hours before midnight UTC, in the time zone furthest ahead
+    const sinceSessionDayMs = now.getTime() - sessionDayUtc.getTime();
+    if (sinceSessionDayMs < -14 * HOUR_MS) {
+      throw new BadRequestException('sessionDate is in the future');
+    }
+    const recordedSameDay = sinceSessionDayMs < 24 * HOUR_MS;
 
     const settings = await this.settingsService.getScoringSettings();
     const respondentRole: RespondentRole = dto.respondentRole ?? 'FACILITATOR';
@@ -312,7 +320,10 @@ export class SessionsService {
           roleWeight,
           observerScore: score,
           note: dto.note ?? null,
-          answeredAt: sessionDayUtc.toISOString(),
+          // Only the day is known, but a note made that day must come after changes made before it
+          answeredAt: recordedSameDay
+            ? now.toISOString()
+            : (existingMatch?.metadata?.answeredAt ?? sessionDayUtc.toISOString()),
           recordedAt: now.toISOString(),
           ...(options?.delegatedObserver
             ? { delegatedObserver: true, recordedBy: options.recordedBy ?? null }

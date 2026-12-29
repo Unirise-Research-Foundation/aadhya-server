@@ -53,7 +53,7 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 - `GET /lens/questions`: Returns active Lens statements for the current `activeVersion`. Authenticated users.
 - `GET /lens/:personId/report`: Returns full Lens report. Requires `lens.read` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `PARENT` own child, `STUDENT` self). `PARENT` and `STUDENT` get no numbers or answer counts. Enforces all-64 completion (`422`) when `scoring.model = LEGACY_SUM` and `lens.requireAll64 = true`. Only answers of the scoring method that is on count as answered; no answers are deleted. Under `LEGACY_SUM`, scores and bands left by the new scoring are not shown.
 - `GET /lens/:personId/results`: Returns per-intelligence `{ band, bandLabel, guidance, top3, reCheckDue }`. Requires `lens.read`. `URF_ADMIN`, `TEACHER` and `FACILITATOR` also get `score`, `views` and `viewsDiffer` (see section 6a). `PARENT` and `STUDENT` get the band only. Under `EVIDENCE_STEP`, `UNDER_RESEARCH` rows never expose a number to non-admins.
-- `GET /lens/:personId/physical`: Returns `{ attribute, band, bandLabel, guidance, reCheckDue }` for `vision`, `hearing` and `movement`, with the Lens band limits (`scoring.bands`). Requires `lens.read`, so `EMPLOYER` gets `403`. `URF_ADMIN` gets all seven attributes. `URF_ADMIN`, `TEACHER` and `FACILITATOR` also get `score`; for `PARENT` and `STUDENT` the key is left out. Under `LEGACY_SUM` every band is `UNDER_RESEARCH`, because the old sums do not count clear answers. Under `EVIDENCE_STEP` an attribute with only an old sum shows the start score. Both methods share one stored number, so after new physical answers a return to `LEGACY_SUM` shows the new number.
+- `GET /lens/:personId/physical`: Returns `{ attribute, band, bandLabel, guidance, reCheckDue }` for `vision`, `hearing` and `movement`, with the Lens band limits (`scoring.bands`). Requires `lens.read`, so `EMPLOYER` gets `403`. `URF_ADMIN` gets all seven attributes. `URF_ADMIN`, `TEACHER` and `FACILITATOR` also get `score`; for `PARENT` and `STUDENT` the key is left out. Under `LEGACY_SUM` every band is `UNDER_RESEARCH`, because the old sums do not count clear answers. Under `EVIDENCE_STEP` the clear answers are counted from the stored answers at each request, so a band ends when its answers are older than 12 months. An attribute with only an old sum shows the start score. Both methods share one stored number, so after new physical answers a return to `LEGACY_SUM` shows the new number.
 
 ### Living Plan
 
@@ -61,10 +61,10 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 
 ### Responses
 
-- `POST /responses/submit-answer`: Submits an answer. Requires `lens.submit` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `PARENT` own child, `STUDENT` self only). Server derives `observerId` (`user.id`; admin delegation audited) and `respondentRole` (`STUDENT`, `TEACHER`, `PARENT`). Only `URF_ADMIN`, `TEACHER` and `FACILITATOR` may set `profileHidden`. Non-admins who answer about someone else get an acknowledgement without scores, under both models. So do non-admins who answer a physical question about themselves.
+- `POST /responses/submit-answer`: Submits an answer. Requires `lens.submit` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `PARENT` own child, `STUDENT` self only). Server derives `observerId` (`user.id`; admin delegation audited) and `respondentRole` (`STUDENT`, `TEACHER`, `PARENT`). Only `URF_ADMIN`, `TEACHER` and `FACILITATOR` may set `profileHidden`. Non-admins who answer about someone else get an acknowledgement without scores, under both models. So do non-admins who answer a physical question about themselves. A statement that is retired, replaced or not yet active gets `400`, under both models.
   - Optional body field `scoringModel: 'EVIDENCE_STEP'`, sent by the Lens page: stores the answer and its visit for the new scoring while `scoring.model` is still `LEGACY_SUM`. The old scores do not change and the reply has `scoresUpdated: false`. The answer counts after the switch and the recompute in section 7.
 - `GET /responses`, `GET /responses/person/:personId`, `GET /responses/person/:personId/stats`: Require `score.history.read` (`URF_ADMIN`) or self (`personId === user.id`).
-- `GET /responses/my-responses`, `GET /responses/my-stats`: Scoped to authenticated user id. Non-admins get only the answers they gave themselves, under both models: no answers by others, session notes or reasons for score changes. Under `EVIDENCE_STEP` the score fields are left out too. The routes above that allow self follow the same rule. `my-responses?personId=` returns the answers the caller gave about that person, without scores, and requires `lens.submit` for them.
+- `GET /responses/my-responses`, `GET /responses/my-stats`: Scoped to authenticated user id. Non-admins get only the answers they gave themselves, under both models: no answers by others, session notes or reasons for score changes. Under `EVIDENCE_STEP` the score fields are left out too. The routes above that allow self follow the same rule. `my-responses?personId=` returns the answers the caller gave about that person, without scores, and requires `lens.submit` for them. With `scoringModel=EVIDENCE_STEP` it returns the caller's own Lens answers, also while `LEGACY_SUM` is on; the Lens page uses this.
 - `GET /persons/my-children`: Students linked to the caller (`PARENT_CHILD` for `PARENT`, else `TEACHER_STUDENT` and the old `educator` type). `hasAccess` is false when the only link is an old `educator` one, which grants no access.
 - `POST /responses`, `GET /responses/:id`, `GET /responses/activity/:activityId`: `URF_ADMIN` only.
 
@@ -76,13 +76,13 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 
 ### Sessions and Fairness
 
-- `POST /sessions/observations`: Records a Trajectory session observation. Requires `session.observe` (`URF_ADMIN` all, `TEACHER` own students). Server sets `observerId = user.id` (admin delegation audited). Non-admins receive an acknowledgement only with no student score record.
+- `POST /sessions/observations`: Records a Trajectory session observation. Requires `session.observe` (`URF_ADMIN` all, `TEACHER` own students). Server sets `observerId = user.id` (admin delegation audited). A future `sessionDate` gets `400`. A session recorded on its own day counts from the time it was recorded, so it comes after a change by hand made earlier that day; one recorded later counts from midnight UTC of its day. Non-admins receive an acknowledgement only with no student score record.
 - `GET /sessions/fairness`: Mean observer score per intelligence grouped by shade and gender, flagging groups with fewer than 5 students. `URF_ADMIN` only (`fairness.read`).
 
 ### TwinWorks
 
 - `GET /twinworks/roles`, `GET /twinworks/supports`: Lists seeded roles and supports. Role minimums come from the setting `twinworks.physicalMinimums`, not from the seeded `roles.physicalMinimums` column. Authenticated users.
-- `POST /twinworks/rehearse` and `GET /twinworks/:personId/rehearsal`: Runs placement rehearsal and physical minimums check. Requires `rehearsal.read` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `EMPLOYER` only when `ConsentService.check(..., SHOWING_TO_EMPLOYERS)` allows). Uses confirmed score values only. `EMPLOYER` gets the overall match, but no intelligence lines and no physical values, gaps, supports or hearing reasons.
+- `POST /twinworks/rehearse` and `GET /twinworks/:personId/rehearsal`: Runs placement rehearsal and physical minimums check. Requires `rehearsal.read` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `EMPLOYER` only when `ConsentService.check(..., SHOWING_TO_EMPLOYERS)` allows). Uses confirmed score values only. Under `EVIDENCE_STEP` a physical score with too few clear answers for a band counts as missing (`UNDER_RESEARCH`). Intelligence scores with too few clear answers are still used: see open point 12. `EMPLOYER` gets the overall match, but no intelligence lines and no physical values, gaps, supports or hearing reasons.
 
 ### Overrides
 
@@ -94,12 +94,12 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 
 ### Access Links and Permissions
 
-- `POST /access/links`, `DELETE /access/links`, `DELETE /access/links/:id`, `GET /access/links`: Manage active `TEACHER_STUDENT` and `PARENT_CHILD` links in `relationships`. `URF_ADMIN` only (`settings.edit`).
+- `POST /access/links`, `DELETE /access/links`, `DELETE /access/links/:id`, `GET /access/links`: Manage active `TEACHER_STUDENT` and `PARENT_CHILD` links in `relationships`. `URF_ADMIN` only (`settings.edit`). A parent link must go from a `PARENT` to a `STUDENT`, a teacher link from a `TEACHER` or `FACILITATOR` to a `STUDENT`; anything else gets `400`.
 - `GET /access/permissions`, `PATCH /access/link-type-permissions`: Inspect matrix and toggle data-driven link-type permissions. `URF_ADMIN` only (`settings.edit`).
 
 ### Hardened Upstream Endpoints
 
-- `GET /persons`, `POST /persons`, `PUT /persons/:personId`, `DELETE /persons/:personId`: `URF_ADMIN` only (`settings.edit`).
+- `GET /persons`, `POST /persons`, `PUT /persons/:personId`, `DELETE /persons/:personId`: `URF_ADMIN` only (`settings.edit`). `POST` needs `username` and `password` and creates a `STUDENT`. Admins cannot delete their own account.
 - `PUT /persons/:personId/role`: Body `{ role }`, one of the six roles. `URF_ADMIN` only, whatever `role_permissions` says. Admins cannot change their own role. Use it to set accounts back to `FACILITATOR` after `1768500607000` turned them into `TEACHER`; that migration keeps no record of the old role.
 - `GET /v1/lens/instruments/:code` and `/v1/lens/assessments/*`: the ZERO_FLOOR_V1 questionnaire from the D1 branch. Starting one needs `lens.submit` for the student; afterwards only the person who started it or a `URF_ADMIN` can open it. Parents and students get bands only. Answers stay in `lens_assessments` and do not feed the shared scores. The web app no longer starts these records; it only reads the translated statements.
 - `GET /persons/:personId`: Requires `plan.read` or self.
@@ -232,4 +232,5 @@ pnpm seed:access
 9. **Password hash exposure (Fixed):** `Person.password` now uses `@Column({ select: false })` so hashed passwords are excluded from queries by default, and `AuthService.login` opts in explicitly via `.addSelect('person.password')`.
 10. **Project O stub guard (Decided):** `ALLOW_STUBS_FOR_REAL_DATA` stays `false` until real Project O identity and consent services are live.
 11. **TwinWorks physical minimums (Editable):** `URF_ADMIN` edits `twinworks.physicalMinimums`; re-seeding roles does not overwrite it. `src/data/seed/physical_minimums_draft.json` values remain marked `draft: true` on rehearsal responses pending URF approval.
+12. **Rehearsals with too few answers (Open):** The match formula has no "not known yet" for an intelligence, so a rehearsal under `EVIDENCE_STEP` uses the score even when it has too few clear answers for a band. URF must choose: refuse the rehearsal, or show the match with a warning.
 12. **Trajectory threshold re-check (Note):** Re-check `heldWithin = 0.4` and the 8-point flag threshold with simulated terms after `scoring.model` switches to `EVIDENCE_STEP`.

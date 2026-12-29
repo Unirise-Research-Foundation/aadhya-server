@@ -61,6 +61,14 @@ function buildLensService(
     ...lensAnswers('TEACHER', TEACHER_LINKED_ID, 'kin', [1, 1, 1, 1, 1, 1, 2, 2]),
     ...lensAnswers('TEACHER', TEACHER_LINKED_ID, 'log', Array(8).fill(2), '2026-01-01T00:00:00Z'),
     ...lensAnswers('TEACHER', TEACHER_LINKED_ID, 'mus', [1, 1]), // too few answers for a band
+    // The answers behind the stored physical counts
+    ...Object.entries(physical?.meta ?? {}).flatMap(([attribute, { clearCount12m }]) =>
+      lensAnswers('TEACHER', TEACHER_LINKED_ID, 'spa', Array(clearCount12m).fill(1)).map((r) => ({
+        ...r,
+        domain: 'physical',
+        attribute,
+      })),
+    ),
   ];
   const settingsService = {
     get: jest.fn(async () => 30),
@@ -218,6 +226,24 @@ describe('E3: Lens results, Living Plan, and Employer consent-scoped rehearsal r
       expect(byKey.vision).toMatchObject({ score: 70, band: 'GREEN' });
       expect(byKey.hearing).toMatchObject({ score: 29.9, band: 'RED' });
       expect(byKey.movement).toMatchObject({ score: 90, band: 'UNDER_RESEARCH' });
+    });
+
+    it('drops a physical band once its answers are older than 12 months, without a new answer', async () => {
+      const bandOn = async (date: string) => {
+        const { results } = await buildLensService('EVIDENCE_STEP', physical).getPhysicalResults(
+          STUDENT_ID,
+          { viewerRole: 'TEACHER', now: new Date(date) },
+        );
+        return results.find((r) => r.attribute === 'vision');
+      };
+      await expect(bandOn('2027-11-30T00:00:00Z')).resolves.toMatchObject({
+        band: 'GREEN',
+        reCheckDue: true,
+      });
+      await expect(bandOn('2027-12-02T00:00:00Z')).resolves.toMatchObject({
+        band: 'UNDER_RESEARCH',
+        score: null,
+      });
     });
 
     it('does not show an old physical sum under EVIDENCE_STEP', async () => {
@@ -407,6 +433,7 @@ describe('E3: Lens results, Living Plan, and Employer consent-scoped rehearsal r
         } as any,
         new ProjectOStubGuardService(new IdentityService(), consentService),
         { get: jest.fn(async () => rawPhysicalDraft.groups) } as any,
+        { getPhysicalResults: async () => ({ scoringModel: 'LEGACY_SUM', results: [] }) } as any,
       );
       return { service, consentService };
     };

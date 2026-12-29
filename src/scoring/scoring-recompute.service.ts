@@ -64,7 +64,7 @@ export function resolveIntelligenceKeyForResponse(response: Response): Intellige
   );
 }
 
-function resolvePhysicalKeyForResponse(response: Response): PhysicalAttributeKey | null {
+export function resolvePhysicalKeyForResponse(response: Response): PhysicalAttributeKey | null {
   return toPhysicalAttributeKey(response.attribute ?? response.activity?.attribute ?? '');
 }
 

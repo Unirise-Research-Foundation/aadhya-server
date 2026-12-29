@@ -135,6 +135,11 @@ function createServiceHarness() {
 
   const guard = new ProjectOStubGuardService(new IdentityService(), new ConsentService());
   const physicalMinimums = structuredClone(DEFAULT_SETTINGS_VALUES['twinworks.physicalMinimums']);
+  const lensService = {
+    getPhysicalResults: jest.fn(
+      async (): Promise<any> => ({ scoringModel: 'LEGACY_SUM', results: [] }),
+    ),
+  };
   const service = new TwinWorksService(
     roleRepo as any,
     supportRepo as any,
@@ -143,9 +148,19 @@ function createServiceHarness() {
     physicalRepo as any,
     guard,
     { get: jest.fn(async () => physicalMinimums) } as any,
+    lensService as any,
   );
 
-  return { service, physicalMinimums, roles, supports, people, intelligences, physicals };
+  return {
+    service,
+    lensService,
+    physicalMinimums,
+    roles,
+    supports,
+    people,
+    intelligences,
+    physicals,
+  };
 }
 
 describe('TwinWorksService, DTO, and Controller (D1, D2, D3)', () => {
@@ -252,6 +267,28 @@ describe('TwinWorksService, DTO, and Controller (D1, D2, D3)', () => {
 
       const teacher = await service.rehearse(request, { viewerRole: 'TEACHER' });
       expect(teacher.intelligenceLines).toHaveLength(8);
+    });
+
+    it('counts a physical score with too few answers for a band as not known yet', async () => {
+      const { service, lensService } = createServiceHarness();
+      const request = { personId: P06_UUID, roleId: 'I01', supports: [] };
+      const movement = async (band: string) => {
+        lensService.getPhysicalResults.mockResolvedValueOnce({
+          scoringModel: 'EVIDENCE_STEP',
+          results: [
+            { attribute: 'vision', band: 'GREEN', score: 80 },
+            { attribute: 'hearing', band: 'GREEN', score: 80 },
+            { attribute: 'movement', band, score: 30 },
+          ],
+        });
+        const result = await service.rehearse(request);
+        return result.physical.find((line) => line.attr === 'movement');
+      };
+      await expect(movement('RED')).resolves.toMatchObject({ value: 30, gap: 45 });
+      await expect(movement('UNDER_RESEARCH')).resolves.toMatchObject({
+        value: null,
+        status: 'UNDER_RESEARCH',
+      });
     });
 
     it('uses the minimums in the setting, not the copy on the role row', async () => {

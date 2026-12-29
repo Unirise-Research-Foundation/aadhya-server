@@ -12,6 +12,7 @@ import { Person } from '../entities/person.entity';
 import { Physical } from '../entities/physical.entity';
 import { Role } from '../entities/role.entity';
 import { Support } from '../entities/support.entity';
+import { LensService } from '../lens/lens.service';
 import type { ConsentScope } from '../project-o/project-o.interfaces';
 import { ProjectOStubGuardService } from '../project-o/project-o-guard.service';
 import type { PhysicalMinimumGroups } from '../settings/settings.schema';
@@ -71,6 +72,7 @@ export class TwinWorksService {
     private readonly physicalRepository: Repository<Physical>,
     private readonly projectOGuard: ProjectOStubGuardService,
     private readonly settingsService: SettingsService,
+    private readonly lensService: LensService,
   ) {}
 
   async listRoles(stream?: string): Promise<Role[]> {
@@ -146,9 +148,19 @@ export class TwinWorksService {
       throw new UnprocessableEntityException(detail);
     }
 
-    const physical = await this.physicalRepository.findOne({
-      where: { personId: dto.personId },
+    // Under the new scoring, a physical score without enough answers for a band is not known yet
+    const physicalResults = await this.lensService.getPhysicalResults(dto.personId, {
+      viewerRole: 'URF_ADMIN',
     });
+    const physicalData =
+      physicalResults.scoringModel === 'EVIDENCE_STEP'
+        ? Object.fromEntries(
+            physicalResults.results.map(({ attribute, band, score }) => [
+              attribute,
+              band === 'UNDER_RESEARCH' ? null : score,
+            ]),
+          )
+        : (await this.physicalRepository.findOne({ where: { personId: dto.personId } }))?.data;
 
     const roleDef: TwinWorksRoleDefinition = {
       id: role.id,
@@ -170,7 +182,7 @@ export class TwinWorksService {
     try {
       result = rehearsePlacement(
         profile,
-        physical?.data ?? null,
+        physicalData ?? null,
         roleDef,
         requestedSupports,
         supportsById,

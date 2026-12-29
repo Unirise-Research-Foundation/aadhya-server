@@ -214,10 +214,6 @@ export class ResponsesService {
   constructor(
     @InjectRepository(Response)
     private readonly responseRepository: Repository<Response>,
-    @InjectRepository(Intelligence)
-    private readonly intelligenceRepository: Repository<Intelligence>,
-    @InjectRepository(Physical)
-    private readonly physicalRepository: Repository<Physical>,
     @InjectRepository(Activity)
     private readonly activityRepository: Repository<Activity>,
     private readonly settingsService: SettingsService,
@@ -329,11 +325,16 @@ export class ResponsesService {
       .map(withoutScores);
   }
 
-  /** The answers the viewer gave about someone else, without scores. */
-  async findOwnAnswersAbout(personId: string, viewerId: string): Promise<Partial<Response>[]> {
+  /** The answers the viewer gave about one person, without scores. */
+  async findOwnAnswersAbout(
+    personId: string,
+    viewerId: string,
+    forLens = false,
+  ): Promise<Partial<Response>[]> {
     const rows = await this.findByPerson(personId);
     // Old-scoring answers don't count under EVIDENCE_STEP, so they must not look answered there
-    const evidenceStep = (await this.settingsService.get('scoring.model')) === 'EVIDENCE_STEP';
+    const evidenceStep =
+      forLens || (await this.settingsService.get('scoring.model')) === 'EVIDENCE_STEP';
     return rows
       .filter(
         (row) =>
@@ -374,42 +375,6 @@ export class ResponsesService {
     };
   }
 
-  /**
-   * Legacy helper: get or create the domain record (intelligence or physical) for a person,
-   * initialising all attribute keys with the base score.
-   */
-  private async getOrCreateDomainRecord(
-    domain: string,
-    personId: string,
-    baseScore: number,
-  ): Promise<{ record: Intelligence | Physical; data: Record<string, number> }> {
-    const isPhysical = domain === 'physical';
-    const repo = isPhysical ? this.physicalRepository : this.intelligenceRepository;
-    const attributeKeys = isPhysical ? PHYSICAL_ATTRIBUTES : LEGACY_INTELLIGENCE_ATTRIBUTES;
-
-    const initialScores: Record<string, number> = {};
-    for (const key of attributeKeys) {
-      initialScores[key] = baseScore;
-    }
-
-    let record = await (repo as Repository<any>).findOne({ where: { personId } });
-
-    if (!record) {
-      record = (repo as Repository<any>).create({ personId, data: initialScores });
-    } else if (!record.data) {
-      record.data = { ...initialScores };
-    } else {
-      for (const key of attributeKeys) {
-        if (record.data[key] === undefined) {
-          record.data[key] = baseScore;
-        }
-      }
-    }
-
-    const data = record.data!;
-    return { record, data };
-  }
-
   async submitAnswer(
     activityId: string,
     optionValue: number,
@@ -437,6 +402,24 @@ export class ResponsesService {
     );
   }
 
+  /** The statements now in use beside this one; refuses when this one is no longer in use. */
+  private async findActiveStatements(
+    activityRepo: Repository<Activity>,
+    activity: Activity,
+    assessment?: Assessment | null,
+  ): Promise<Activity[]> {
+    const rows = activity.assessmentId
+      ? await activityRepo.find({
+          where: { assessmentId: activity.assessmentId, isActive: true },
+        })
+      : [activity];
+    const active = filterActiveActivitiesForVersion(rows, assessment?.activeVersion);
+    if (!active.some((row) => row.id === activity.id)) {
+      throw new BadRequestException('This statement is no longer in use');
+    }
+    return active;
+  }
+
   private async submitAnswerLegacy(
     activityId: string,
     optionValue: number,
@@ -446,11 +429,13 @@ export class ResponsesService {
   ): Promise<SubmitAnswerResult> {
     const activity = await this.activityRepository.findOne({
       where: { id: activityId },
+      relations: ['assessment'],
     });
 
     if (!activity) {
       throw new NotFoundException(`Activity with ID ${activityId} not found`);
     }
+    await this.findActiveStatements(this.activityRepository, activity, activity.assessment);
 
     const domain = activity.domain;
     const attribute = activity.attribute || activity.domain;
@@ -470,86 +455,97 @@ export class ResponsesService {
 
     const scoreAdjustment = selectedOption.scoreAdjustment;
 
-    const existingResponse = await this.responseRepository.findOne({
-      // Answers stored for EVIDENCE_STEP have a source and must not be overwritten here
-      where: { personId, activityId, source: IsNull() },
-      order: { createdAt: 'DESC' },
-    });
-
+    const physical = domain === 'physical';
     const baseScore = this.activitiesData.scoring.baseScore;
-    const { record: domainRecord, data: domainData } = await this.getOrCreateDomainRecord(
-      domain,
-      personId,
-      baseScore,
-    );
 
-    if (domainData[attribute] === undefined) {
-      domainData[attribute] = baseScore;
-    }
-
-    let actualScoreAdjustment = scoreAdjustment;
-
-    if (existingResponse) {
-      const oldScoreChange = existingResponse.scoreChange || 0;
-      const scoreDelta = scoreAdjustment - oldScoreChange;
-      actualScoreAdjustment = scoreDelta;
-
-      const previousScore = domainData[attribute];
-
-      existingResponse.responseData = {
-        optionValue,
-        attribute,
-      };
-      existingResponse.previousScore = previousScore;
-      existingResponse.newScore = previousScore + scoreDelta;
-      existingResponse.scoreChange = scoreAdjustment;
-      if (timeSpentSeconds !== undefined) {
-        existingResponse.timeSpentSeconds = timeSpentSeconds;
-      }
-      existingResponse.metadata = {
-        ...existingResponse.metadata,
-        activityType: activity.type,
-        updated: true,
-        oldScoreChange,
-        scoreDelta,
-        answeredBy,
-      };
-
-      await this.responseRepository.save(existingResponse);
-    } else {
-      const previousScore = domainData[attribute];
-
-      await this.create({
+    return this.dataSource.transaction(async (manager) => {
+      const responseRepo = manager.getRepository(Response);
+      // Locked first, so answers sent at the same time are added one after the other
+      const domainRecord = await this.lockOrCreateScoreRecord(
+        manager,
+        physical,
         personId,
-        activityId,
-        domain: activity.domain,
-        attribute: activity.attribute,
-        responseData: {
+        baseScore,
+        LEGACY_INTELLIGENCE_ATTRIBUTES,
+      );
+      const domainData = domainRecord.data!;
+
+      const existingResponse = await responseRepo.findOne({
+        // Answers stored for EVIDENCE_STEP have a source and must not be overwritten here
+        where: { personId, activityId, source: IsNull() },
+        order: { createdAt: 'DESC' },
+      });
+
+      if (domainData[attribute] === undefined) {
+        domainData[attribute] = baseScore;
+      }
+
+      let actualScoreAdjustment = scoreAdjustment;
+
+      if (existingResponse) {
+        const oldScoreChange = existingResponse.scoreChange || 0;
+        const scoreDelta = scoreAdjustment - oldScoreChange;
+        actualScoreAdjustment = scoreDelta;
+
+        const previousScore = domainData[attribute];
+
+        existingResponse.responseData = {
           optionValue,
           attribute,
-        },
-        previousScore,
-        newScore: previousScore + scoreAdjustment,
-        scoreChange: scoreAdjustment,
-        timeSpentSeconds,
-        metadata: {
+        };
+        existingResponse.previousScore = previousScore;
+        existingResponse.newScore = previousScore + scoreDelta;
+        existingResponse.scoreChange = scoreAdjustment;
+        if (timeSpentSeconds !== undefined) {
+          existingResponse.timeSpentSeconds = timeSpentSeconds;
+        }
+        existingResponse.metadata = {
+          ...existingResponse.metadata,
           activityType: activity.type,
+          updated: true,
+          oldScoreChange,
+          scoreDelta,
           answeredBy,
-        },
-      });
-    }
+        };
 
-    domainData[attribute] += actualScoreAdjustment;
-    domainData[attribute] = Math.max(0, Math.min(100, domainData[attribute]));
+        await responseRepo.save(existingResponse);
+      } else {
+        const previousScore = domainData[attribute];
 
-    const repo = domain === 'physical' ? this.physicalRepository : this.intelligenceRepository;
-    await (repo as Repository<any>).save(domainRecord);
+        const created = responseRepo.create({
+          personId,
+          activityId,
+          domain: activity.domain,
+          attribute,
+          responseData: {
+            optionValue,
+            attribute,
+          },
+          previousScore,
+          newScore: previousScore + scoreAdjustment,
+          scoreChange: scoreAdjustment,
+          timeSpentSeconds,
+          metadata: {
+            activityType: activity.type,
+            answeredBy,
+          },
+        });
+        await responseRepo.save(created);
+      }
 
-    return {
-      scores: domainData,
-      domain,
-      ...(domain === 'intelligence' ? { intelligences: domainData } : {}),
-    };
+      domainData[attribute] += actualScoreAdjustment;
+      domainData[attribute] = Math.max(0, Math.min(100, domainData[attribute]));
+
+      await (manager.getRepository(physical ? Physical : Intelligence) as Repository<any>).save(
+        domainRecord,
+      );
+
+      return {
+        scores: domainData,
+        domain,
+        ...(domain === 'intelligence' ? { intelligences: domainData } : {}),
+      };
+    });
   }
 
   private async lockOrCreateScoreRecord(
@@ -557,11 +553,10 @@ export class ResponsesService {
     isPhysical: boolean,
     personId: string,
     startScore: number,
+    intelligenceKeys: ReadonlyArray<string>,
   ): Promise<Intelligence | Physical> {
     const entityClass = isPhysical ? Physical : Intelligence;
-    const keys: ReadonlyArray<string> = isPhysical
-      ? PHYSICAL_ATTRIBUTES
-      : INTELLIGENCE_KEYS.map((k) => toLegacyIntelligenceKey(k));
+    const keys = isPhysical ? PHYSICAL_ATTRIBUTES : intelligenceKeys;
 
     const buildInitialScores = (): Record<string, number> => {
       const scores: Record<string, number> = {};
@@ -582,7 +577,7 @@ export class ResponsesService {
         .createQueryBuilder()
         .insert()
         .into(entityClass)
-        .values({ personId, data: buildInitialScores() as any, meta: {} })
+        .values({ personId, data: buildInitialScores() as any })
         .orIgnore()
         .execute();
 
@@ -712,6 +707,7 @@ export class ResponsesService {
         (activity.assessmentId
           ? await assessmentRepo.findOne({ where: { id: activity.assessmentId } })
           : null);
+      const activeActivities = await this.findActiveStatements(activityRepo, activity, assessment);
 
       const physical = isPhysicalActivity(activity);
       let canonicalKey: IntelligenceKey | PhysicalAttributeKey | null;
@@ -739,7 +735,13 @@ export class ResponsesService {
       // Under LEGACY_SUM the score record holds the old sums, so it is neither read nor changed.
       const scoreRecord =
         settings.model === 'EVIDENCE_STEP'
-          ? await this.lockOrCreateScoreRecord(manager, physical, personId, settings.start)
+          ? await this.lockOrCreateScoreRecord(
+              manager,
+              physical,
+              personId,
+              settings.start,
+              INTELLIGENCE_KEYS.map((k) => toLegacyIntelligenceKey(k)),
+            )
           : null;
       if (!scoreRecord) {
         await manager
@@ -913,21 +915,12 @@ export class ResponsesService {
 
       // Auto-close visit if all active statements in this assessment have been answered
       if (activity.assessmentId) {
-        const rawActive = await activityRepo.find({
-          where: { assessmentId: activity.assessmentId, isActive: true },
-        });
-        const activeActivities = filterActiveActivitiesForVersion(
-          rawActive,
-          assessment?.activeVersion,
+        const answeredIds = new Set(
+          visitResponses.map((r) => r.activityId).filter((id): id is string => Boolean(id)),
         );
-        if (activeActivities.length > 0) {
-          const answeredIds = new Set(
-            visitResponses.map((r) => r.activityId).filter((id): id is string => Boolean(id)),
-          );
-          if (activeActivities.every((a) => answeredIds.has(a.id))) {
-            visit.closedAt = now;
-            await visitRepo.save(visit);
-          }
+        if (activeActivities.every((a) => answeredIds.has(a.id))) {
+          visit.closedAt = now;
+          await visitRepo.save(visit);
         }
       }
 

@@ -25,8 +25,6 @@ describe('Answers about someone else', () => {
     new ResponsesService(
       { find: jest.fn(async () => rows) } as any,
       {} as any,
-      {} as any,
-      {} as any,
       { get: jest.fn(async () => model), hidesRawScoresFrom: jest.fn(async () => false) } as any,
       {} as any,
       {} as any,
@@ -40,6 +38,21 @@ describe('Answers about someone else', () => {
     await expect(
       new ResponsesController(serviceFor(model)).getMyResponses({ id: 't1' }, 's1'),
     ).resolves.toEqual([{ ...rest, responseData: { optionValue } }]);
+  });
+
+  it('lists your own Lens answers on request while the old scoring is on', async () => {
+    const mine = (id: string, personId?: string) =>
+      new ResponsesController(serviceFor('LEGACY_SUM')).getMyResponses(
+        { id },
+        personId,
+        'EVIDENCE_STEP',
+      );
+    await expect(mine('t1', 's1')).resolves.toEqual([
+      { id: 'new', kind: 'ANSWER', observerId: 't1', responseData: { optionValue: 1 } },
+    ]);
+    await expect(mine('s1')).resolves.toEqual([
+      { id: 'student', kind: 'ANSWER', observerId: 's1' },
+    ]);
   });
 
   it('gives no scores back to the person who answered about someone else', async () => {
