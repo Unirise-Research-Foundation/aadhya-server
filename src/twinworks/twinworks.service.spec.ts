@@ -242,6 +242,18 @@ describe('TwinWorksService, DTO, and Controller (D1, D2, D3)', () => {
       });
     });
 
+    it('gives an employer the overall match but nothing per intelligence', async () => {
+      const { service } = createServiceHarness();
+      const request = { personId: P02_UUID, roleId: 'R01', supports: ['tactile', 'audio'] };
+      const res = await service.rehearse(request, { viewerRole: 'EMPLOYER' });
+
+      expect(res).toMatchObject({ match: 88, matchNoSupports: 76, intelligenceLines: [] });
+      expect(JSON.stringify(res)).not.toMatch(/"(student|gap|closed|left|demand|value)":/);
+
+      const teacher = await service.rehearse(request, { viewerRole: 'TEACHER' });
+      expect(teacher.intelligenceLines).toHaveLength(8);
+    });
+
     it('uses the minimums in the setting, not the copy on the role row', async () => {
       const { service, physicalMinimums } = createServiceHarness();
       const request = { personId: P06_UUID, roleId: 'I01', supports: [] };

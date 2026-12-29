@@ -40,10 +40,11 @@ export interface RehearseOptions {
   viewerRole?: string;
 }
 
-/** Employers see no physical scores: keep what the workplace must change, drop values and gaps. */
-function withoutPhysicalScores(result: RehearseResult): RehearseResult {
+/** Employers see the overall match and what the workplace must change, but no score or gap. */
+function withoutScores(result: RehearseResult): RehearseResult {
   return {
     ...result,
+    intelligenceLines: [],
     physical: [],
     physicalSuggestions: [],
     requiredSupports: result.requiredSupports.map((line) => ({ ...line, reason: 'Safety alarms' })),
@@ -184,7 +185,7 @@ export class TwinWorksService {
       roleId: role.id,
       roleName: role.name,
       stream: role.stream,
-      ...(isEmployer ? withoutPhysicalScores(result) : result),
+      ...(isEmployer ? withoutScores(result) : result),
       idStub: guardResult.idStub,
       consentStub: guardResult.consentStub,
       consentScope,
