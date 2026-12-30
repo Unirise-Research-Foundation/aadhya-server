@@ -98,18 +98,39 @@ describe('buildLensViews', () => {
     expect(mus.views[0]).toMatchObject({ score: 37, clearCount12m: 2 });
   });
 
-  it('lets an applied override reset every view', () => {
-    const override = {
+  const byHand = (setValue: number) =>
+    ({
       id: 'o1',
       domain: 'intelligence',
       attribute: 'mus',
       kind: 'OVERRIDE',
       source: 'OVERRIDE',
-      setValue: 65,
+      setValue,
       metadata: { answeredAt: '2026-12-10T00:00:00.000Z' },
       createdAt: new Date('2026-12-10T00:00:00.000Z'),
-    } as unknown as Response;
-    const result = musical([...both, override]);
+    }) as unknown as Response;
+
+  it.each([
+    ['no answers', []],
+    ['two answers', lensAnswers('TEACHER', 't1', 'mus', [1, 1])],
+  ])('gives the score set by hand with %s, still without a band', (_label, answers) => {
+    const result = musical([...answers, byHand(65)]);
+    expect(result.average).toBe(65);
+    expect(result.band).toBe('UNDER_RESEARCH');
+  });
+
+  it('does not let rounding lift 69.95 into green', () => {
+    const result = musical([...both, byHand(69.95)]);
+    expect(result.views.map((v) => [v.score, v.band])).toEqual([
+      [70, 'YELLOW'],
+      [70, 'YELLOW'],
+    ]);
+    expect(result.band).toBe('YELLOW');
+    expect(musical([...both, byHand(70)]).band).toBe('GREEN');
+  });
+
+  it('lets an applied override reset every view', () => {
+    const result = musical([...both, byHand(65)]);
     expect(result.views.map((v) => v.score)).toEqual([65, 65]);
     expect(result.average).toBe(65);
     expect(result.viewsDiffer).toBe(false);

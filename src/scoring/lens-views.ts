@@ -19,7 +19,10 @@ export interface LensView {
 
 export interface LensViewSummary {
   views: LensView[];
-  /** Plain average of the views that have a band; null when none has. */
+  /**
+   * Plain average of the views that have a band. When none has, null, or the score after a change
+   * by hand; the band stays UNDER_RESEARCH, so only URF_ADMIN sees that number.
+   */
   average: number | null;
   band: ScoringBand;
   /** True when two views with a band are at least the difference limit apart. */
@@ -35,26 +38,31 @@ function round1(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
+const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+
 function buildView(
   role: RespondentRole,
   answers: ReadonlyArray<{ observerId: string | null; event: RecomputeEvent }>,
   overrides: RecomputeEvent[],
   settings: ScoringSettings,
   now: Date,
-): LensView & { score: number } {
+): { view: LensView; exact: number } {
   // Two teachers may have answered: keep only the person who answered last
   const time = (event: RecomputeEvent) => new Date(event.occurredAt ?? event.visitDate).getTime();
   const latest = answers.reduce((a, b) => (time(b.event) >= time(a.event) ? b : a));
   const own = answers.filter((a) => a.observerId === latest.observerId).map((a) => a.event);
 
   const result = recompute([...own, ...overrides], { settings, now });
-  const score = round1(result.score);
+  // The band comes from the exact score: 69.95 shows as 70.0 but is not green
   return {
-    respondentRole: role,
-    score,
-    band: getBand(score, result.clearCount12m, settings),
-    clearCount12m: result.clearCount12m,
-    lastEvidenceAt: result.lastEvidenceAt?.toISOString() ?? null,
+    exact: result.score,
+    view: {
+      respondentRole: role,
+      score: round1(result.score),
+      band: getBand(result.score, result.clearCount12m, settings),
+      clearCount12m: result.clearCount12m,
+      lastEvidenceAt: result.lastEvidenceAt?.toISOString() ?? null,
+    },
   };
 }
 
@@ -91,14 +99,18 @@ export function buildLensViews(
       }
     }
 
-    const views = VIEW_ROLES.filter((role) => answersByRole.has(role)).map((role) =>
+    const scored = VIEW_ROLES.filter((role) => answersByRole.has(role)).map((role) =>
       buildView(role, answersByRole.get(role)!, overrides, settings, now),
     );
-    const ready = views.filter((view) => view.band !== 'UNDER_RESEARCH');
-    const scores = ready.map((view) => view.score);
-    const average = ready.length
-      ? round1(scores.reduce((sum, score) => sum + score, 0) / ready.length)
-      : null;
+    const views = scored.map(({ view }) => view);
+    const ready = scored.filter(({ view }) => view.band !== 'UNDER_RESEARCH');
+    let exactScores = ready.map(({ exact }) => exact);
+    if (!ready.length && overrides.length) {
+      exactScores = scored.length
+        ? scored.map(({ exact }) => exact)
+        : [recompute(overrides, { settings, now }).score];
+    }
+    const shown = exactScores.map(round1);
     const lastEvidenceAt = views.reduce<string | null>(
       (last, view) =>
         view.lastEvidenceAt && (!last || view.lastEvidenceAt > last) ? view.lastEvidenceAt : last,
@@ -107,11 +119,13 @@ export function buildLensViews(
 
     result[key] = {
       views,
-      average,
+      average: shown.length ? round1(mean(shown)) : null,
       band:
-        average === null ? 'UNDER_RESEARCH' : getBand(average, settings.minClearForBand, settings),
+        ready.length === 0
+          ? 'UNDER_RESEARCH'
+          : getBand(mean(exactScores), settings.minClearForBand, settings),
       viewsDiffer:
-        ready.length > 1 && round1(Math.max(...scores) - Math.min(...scores)) >= differenceLimit,
+        ready.length > 1 && round1(Math.max(...shown) - Math.min(...shown)) >= differenceLimit,
       clearCount12m: views.reduce((sum, view) => sum + view.clearCount12m, 0),
       lastEvidenceAt,
       reCheckDue: isReCheckDue(lastEvidenceAt, now, settings),
