@@ -119,7 +119,13 @@ export class AddScoringColumnsToExistingTables1768500603000 implements Migration
     await queryRunner.query(`ALTER TABLE "responses" DROP COLUMN IF EXISTS "target"`);
     await queryRunner.query(`ALTER TABLE "responses" DROP COLUMN IF EXISTS "respondentRole"`);
     await queryRunner.query(`ALTER TABLE "responses" DROP COLUMN IF EXISTS "visitId"`);
-    await queryRunner.query(`ALTER TABLE "responses" ALTER COLUMN "activityId" SET NOT NULL`);
+    // Sessions, changes by hand and imports have no activity: keep them, and the column optional
+    const withoutActivity = await queryRunner.query(
+      `SELECT 1 FROM "responses" WHERE "activityId" IS NULL LIMIT 1`,
+    );
+    if (withoutActivity.length === 0) {
+      await queryRunner.query(`ALTER TABLE "responses" ALTER COLUMN "activityId" SET NOT NULL`);
+    }
 
     // 2. activities
     await queryRunner.query(`DROP INDEX IF EXISTS "IDX_activities_assessment_isActive_version"`);
