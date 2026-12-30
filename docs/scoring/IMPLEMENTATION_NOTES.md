@@ -40,7 +40,7 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 
 - `assessments` (`1768500603000`): `code` (unique varchar 64), `activeVersion` (integer).
 - `activities` (`1768500603000`): `itemKey` (varchar 128), `version` (integer, default 1), `isActive` (boolean, default true), `intelligence` (varchar 32), `assessmentKind` (varchar 32), `roleWeights` (jsonb), `contentHash` (varchar 64).
-- `responses` (`1768500603000`, `1768500606000`): `activityId` made nullable for override/session/import rows; added `visitId` (FK -> `visits`), `respondentRole` (varchar 32), `target` (smallint), `strength` (numeric 4,3), `source` (varchar 32), `profileHidden` (boolean), `observerId` (uuid), `imported` (boolean), `idStub` (boolean), `consentStub` (boolean), `setValue` (numeric 6,2), `kind` (varchar 16: `ANSWER | OVERRIDE`), `answerCode` (smallint), `activityVersion` (integer).
+- `responses` (`1768500603000`, `1768500606000`): `activityId` made nullable for override/session/import rows; added `visitId` (FK -> `visits`), `respondentRole` (varchar 32), `target` (smallint), `strength` (numeric 4,3), `source` (varchar 32), `profileHidden` (boolean), `observerId` (uuid), `imported` (boolean), `idStub` (boolean), `consentStub` (boolean), `setValue` (numeric 6,2), `kind` (varchar 16: `ANSWER | OVERRIDE`), `answerCode` (smallint), `activityVersion` (integer). Undoing `1768500603000` keeps rows without an activity, and then leaves `activityId` nullable.
 - `intelligence` (`1768500603000`): `meta` (jsonb storing `clearCount12m`, `lastEvidenceAt`, `band`, `reCheckDue` per intelligence).
 - `physical` (`1768500603000`): `meta` (jsonb).
 - `person` (`1768500604000`, `1768500606000`, `1768500607000`): `gender` (varchar 32), `shade` (varchar 64), `metadata` (jsonb). Legacy `role` values are migrated (`user` -> `STUDENT`, `educator`/`facilitator` -> `TEACHER`, `admin` -> `URF_ADMIN`), and default is set to `STUDENT`.
@@ -57,7 +57,7 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 
 ### Living Plan
 
-- `GET /plan/:personId`: Read-only living plan. Requires `plan.read` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `PARENT` own child). Intelligence rows are the same as in `/lens/:personId/results`, so `PARENT` gets no numbers. Physical rows carry the same bands as `/lens/:personId/physical`. `TEACHER` and `FACILITATOR` get the value for `vision`, `hearing` and `movement` only, `PARENT` never.
+- `GET /plan/:personId`: Read-only living plan. Requires `plan.read` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `PARENT` own child). Intelligence rows are the same as in `/lens/:personId/results`, so `PARENT` gets no numbers. Physical rows carry the same bands as `/lens/:personId/physical`. `TEACHER` and `FACILITATOR` get the value for `vision`, `hearing` and `movement` only, `PARENT` never. A physical area has `status: AVAILABLE` only when it also has enough clear answers for a band; under `LEGACY_SUM`, which has no bands, a stored value is enough.
 
 ### Responses
 
@@ -71,8 +71,8 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 ### Scoring and Settings
 
 - `POST /scoring/recompute/:personId`: Recomputes one person from full event history inside a locked transaction. `URF_ADMIN` only (`settings.edit`).
-- `POST /scoring/recompute-all`: Recomputes all persons. `URF_ADMIN` only (`settings.edit`). Both recompute routes return `409` and change nothing while `scoring.model` is `LEGACY_SUM`.
-- `GET /settings`, `PATCH /settings/:key`: Reads or updates validated settings. `URF_ADMIN` only (`settings.edit`).
+- `POST /scoring/recompute-all`: Recomputes all persons. `URF_ADMIN` only (`settings.edit`). Both recompute routes return `409` and change nothing while `scoring.model` is `LEGACY_SUM`. If one person fails, the others are still recomputed; the reply then lists that person in `failedPersonIds`.
+- `GET /settings`, `PATCH /settings/:key`: Reads or updates validated settings. `URF_ADMIN` only (`settings.edit`). Each server keeps a setting for at most 5 seconds, so a change reaches the other servers within that time.
 
 ### Sessions and Fairness
 
@@ -82,7 +82,7 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 ### TwinWorks
 
 - `GET /twinworks/roles`, `GET /twinworks/supports`: Lists seeded roles and supports. Role minimums come from the setting `twinworks.physicalMinimums`, not from the seeded `roles.physicalMinimums` column. Authenticated users.
-- `POST /twinworks/rehearse` and `GET /twinworks/:personId/rehearsal`: Runs placement rehearsal and physical minimums check. Requires `rehearsal.read` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `EMPLOYER` only when `ConsentService.check(..., SHOWING_TO_EMPLOYERS)` allows). Uses confirmed score values only. Under `EVIDENCE_STEP` a physical score with too few clear answers for a band counts as missing (`UNDER_RESEARCH`). The rehearsal is refused with `422` when any of the eight intelligences is `UNDER_RESEARCH` in the Lens results, also when a score was set by hand. The message is the same for everyone and does not say which one. `EMPLOYER` gets the overall match, but no intelligence lines and no physical values, gaps, supports or hearing reasons.
+- `POST /twinworks/rehearse` and `GET /twinworks/:personId/rehearsal`: Runs placement rehearsal and physical minimums check. Requires `rehearsal.read` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `EMPLOYER` only when `ConsentService.check(..., SHOWING_TO_EMPLOYERS)` allows). Uses confirmed score values only. Under `EVIDENCE_STEP` a physical score with too few clear answers for a band counts as missing (`UNDER_RESEARCH`). The rehearsal is refused with `422` when any of the eight intelligences is `UNDER_RESEARCH` in the Lens results, also when a score was set by hand. The message is the same for everyone and does not say which one. `EMPLOYER` gets the overall match, but no intelligence lines and no physical values, gaps, supports or hearing reasons. `legalConditions` lists the legal conditions of the role (R10, R17) as workplace actions, with the text from `TwinWorks_Seed.json`; they never change the match. When one physical gap is left and another score is missing, `physicalReading` is `WORKPLACE_CHANGE_NEEDED`, like `readingText`.
 
 ### Overrides
 
@@ -113,7 +113,7 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 | ------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `scoring.model`                 | `LEGACY_SUM`                                            | `LEGACY_SUM`, `EVIDENCE_STEP`                                                             |
 | `scoring.stepRate`              | `0.10`                                                  | `0.01` to `0.5`                                                                           |
-| `scoring.start`                 | `50`                                                    | `0` to `100`                                                                              |
+| `scoring.start`                 | `50`                                                    | from `scoring.floor` to `scoring.cap`                                                     |
 | `scoring.cap`                   | `95`                                                    | `0` to `100` (must be > floor)                                                            |
 | `scoring.floor`                 | `5`                                                     | `0` to `100` (must be < cap)                                                              |
 | `scoring.partialStrength`       | `0.5`                                                   | `(0, 1]` (observer score 2)                                                               |
@@ -171,7 +171,7 @@ Active link-type grants in `link_type_permissions`:
 
 - A view is one person's Lens answers about one student, for one intelligence. It starts at `scoring.start` and uses only that person's answers. If two people of the same role answered, the one who answered last counts.
 - Roles with a view: `TEACHER`, `PARENT`, `STUDENT`, and `FACILITATOR` when one has answered.
-- `score` in results, report and living plan is the plain average of the views that have a band. It is a summary only. No view with a band means `UNDER_RESEARCH` and no average.
+- `score` in results, report and living plan is the plain average of the views that have a band. It is a summary only. No view with a band means `UNDER_RESEARCH` and no average, unless the score was changed by hand: then `URF_ADMIN` sees the new number, still `UNDER_RESEARCH`. Bands come from the exact score, so 69.95 shows as 70.0 but is `YELLOW`.
 - `viewsDiffer` is true when two views with a band are at least `lens.viewDifferenceLimit` apart.
 - An applied override resets every view to the new value. `currentValue` on an override request is the shown average.
 - Session notes do not change a view. They still change the stored running score, which TwinWorks reads.
@@ -233,4 +233,4 @@ pnpm seed:access
 10. **Project O stub guard (Decided):** `ALLOW_STUBS_FOR_REAL_DATA` stays `false` until real Project O identity and consent services are live.
 11. **TwinWorks physical minimums (Editable):** `URF_ADMIN` edits `twinworks.physicalMinimums`; re-seeding roles does not overwrite it. `src/data/seed/physical_minimums_draft.json` values remain marked `draft: true` on rehearsal responses pending URF approval.
 12. **Rehearsals with too few answers (Decided, 30 Dec):** The match formula has no "not known yet" for an intelligence, so a rehearsal under `EVIDENCE_STEP` is refused until all eight have a band.
-12. **Trajectory threshold re-check (Note):** Re-check `heldWithin = 0.4` and the 8-point flag threshold with simulated terms after `scoring.model` switches to `EVIDENCE_STEP`.
+13. **Trajectory threshold re-check (Note):** Re-check `heldWithin = 0.4` and the 8-point flag threshold with simulated terms after `scoring.model` switches to `EVIDENCE_STEP`.
