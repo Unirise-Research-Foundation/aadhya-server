@@ -216,7 +216,11 @@ export class SessionsService {
       const visitRepo = manager.getRepository(Visit);
       const responseRepo = manager.getRepository(Response);
 
-      const person = await personRepo.findOne({ where: { id: dto.personId } });
+      // The old scoring takes no lock on the score row below, so make a second save wait here
+      const person = await personRepo.findOne({
+        where: { id: dto.personId },
+        ...(settings.model === 'LEGACY_SUM' && { lock: { mode: 'for_no_key_update' } }),
+      });
       if (!person) {
         throw new NotFoundException(`Person with ID ${dto.personId} not found`);
       }

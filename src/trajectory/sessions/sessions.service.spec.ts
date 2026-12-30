@@ -254,8 +254,33 @@ function createHarness(initialModel: ScoringModel = 'EVIDENCE_STEP') {
     createQueryBuilder,
   };
 
+  // A locked person row makes the next transaction that locks it wait, as Postgres does
+  let personRow = Promise.resolve();
+  const transaction = async <T>(work: (m: typeof manager) => Promise<T>): Promise<T> => {
+    let release: (() => void) | undefined;
+    const lockingPersonRepo = {
+      ...personRepo,
+      findOne: jest.fn(async (options: any) => {
+        if (options.lock) {
+          const free = personRow;
+          personRow = new Promise<void>((resolve) => (release = resolve));
+          await free;
+        }
+        return personRepo.findOne(options);
+      }),
+    };
+    const getRepository = jest.fn((entity: unknown) =>
+      entity === Person ? lockingPersonRepo : manager.getRepository(entity),
+    );
+    try {
+      return await work({ ...manager, getRepository } as unknown as typeof manager);
+    } finally {
+      release?.();
+    }
+  };
+
   const dataSource = {
-    transaction: jest.fn(async <T>(work: (m: typeof manager) => Promise<T>) => work(manager)),
+    transaction: jest.fn(transaction),
     getRepository: jest.fn((entity: unknown) => {
       if (entity === Person) return personRepo;
       if (entity === Response) return responseRepo;
@@ -625,6 +650,29 @@ describe('SessionsService.recordObservation', () => {
 
     // Intelligence score was NOT moved
     expect(db.intelligences[0].data.NATURALISTIC).toBe(62);
+  });
+
+  it('keeps one session when it is saved twice at the same moment under LEGACY_SUM', async () => {
+    const { db, service } = createHarness('LEGACY_SUM');
+    const save = () =>
+      service.recordObservation(
+        {
+          personId: PERSON_1_ID,
+          sessionDate: '2026-11-24',
+          sessionCode: 'S1',
+          role: 'Waterer & checker',
+          observerId: OBSERVER_A_ID,
+          profileHidden: true,
+          scores: { nat: 3 },
+        },
+        { now: new Date('2026-12-17T00:00:00Z') },
+      );
+
+    const [first, second] = await Promise.all([save(), save()]);
+    expect(second.visitId).toBe(first.visitId);
+    expect(db.visits).toHaveLength(1);
+    expect(db.responses).toHaveLength(1);
+    expect(db.intelligences).toHaveLength(0);
   });
 
   it('counts a session after a change by hand made earlier the same day', async () => {
