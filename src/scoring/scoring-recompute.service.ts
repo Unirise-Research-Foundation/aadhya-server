@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
 import {
   INTELLIGENCE_KEYS,
@@ -34,6 +34,8 @@ export interface RecomputePersonResult {
 export interface RecomputeAllResult {
   recomputedCount: number;
   personIds: string[];
+  /** Only when some failed; their scores are unchanged. */
+  failedPersonIds?: string[];
 }
 
 const VALID_RESPONDENT_ROLES: ReadonlySet<string> = new Set<RespondentRole>([
@@ -189,11 +191,11 @@ export function toRecomputeEvent(
     return null;
   }
 
+  // Number(null) and Number('') are 0, which would switch the import off
+  const rawAlpha = String(response.metadata?.alpha ?? '').trim();
   const alpha =
-    response.source === 'IMPORT' &&
-    response.metadata?.alpha !== undefined &&
-    Number.isFinite(Number(response.metadata.alpha))
-      ? Number(response.metadata.alpha)
+    response.source === 'IMPORT' && rawAlpha !== '' && Number.isFinite(Number(rawAlpha))
+      ? Number(rawAlpha)
       : undefined;
 
   return {
@@ -213,6 +215,8 @@ export function toRecomputeEvent(
 
 @Injectable()
 export class ScoringRecomputeService {
+  private readonly logger = new Logger(ScoringRecomputeService.name);
+
   constructor(
     private readonly dataSource: DataSource,
     private readonly settingsService: SettingsService,
@@ -480,15 +484,25 @@ export class ScoringRecomputeService {
     await this.getEvidenceStepSettings();
     const people = await this.dataSource.getRepository(Person).find({ select: ['id'] });
     const personIds: string[] = [];
+    const failedPersonIds: string[] = [];
 
     for (const person of people) {
-      await this.recomputePerson(person.id, now);
-      personIds.push(person.id);
+      try {
+        await this.recomputePerson(person.id, now);
+        personIds.push(person.id);
+      } catch (error) {
+        failedPersonIds.push(person.id);
+        this.logger.error(
+          `Recalculation failed for person ${person.id}`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
     }
 
     return {
       recomputedCount: personIds.length,
       personIds,
+      ...(failedPersonIds.length ? { failedPersonIds } : {}),
     };
   }
 }

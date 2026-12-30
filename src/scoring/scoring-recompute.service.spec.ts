@@ -1,5 +1,5 @@
 import { Reflector } from '@nestjs/core';
-import { ConflictException, type ExecutionContext } from '@nestjs/common';
+import { ConflictException, Logger, type ExecutionContext } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import { RolesGuard } from '../auth/roles.guard';
 import { Intelligence } from '../entities/intelligence.entity';
@@ -10,11 +10,51 @@ import { Visit } from '../entities/visit.entity';
 import type { SettingsService } from '../settings/settings.service';
 import { DEFAULT_SCORING_SETTINGS } from './constants';
 import { ScoringController } from './scoring.controller';
-import { ScoringRecomputeService } from './scoring-recompute.service';
+import { ScoringRecomputeService, toRecomputeEvent } from './scoring-recompute.service';
 
 const round1 = (value: number): number => Math.round(value * 10) / 10;
 
 describe('ScoringRecomputeService & ScoringController', () => {
+  it.each([
+    [null, undefined],
+    ['', undefined],
+    [' ', undefined],
+    [0, 0],
+    [0.57, 0.57],
+    ['0.57', 0.57],
+  ])('reads an import weight of %p as %p', (alpha, expected) => {
+    const response = { id: 'r', source: 'IMPORT', kind: 'ANSWER', target: 80, strength: 1 };
+    const event = toRecomputeEvent(
+      { ...response, metadata: { alpha }, createdAt: new Date() } as unknown as Response,
+      DEFAULT_SCORING_SETTINGS,
+    );
+    expect(event?.alpha).toBe(expected);
+  });
+
+  it('goes on with the next person when one recalculation fails, and names the one that failed', async () => {
+    const log = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const service = new ScoringRecomputeService(
+      {
+        getRepository: () => ({ find: async () => [{ id: 'a' }, { id: 'b' }, { id: 'c' }] }),
+      } as any,
+      {
+        getScoringSettings: async () => ({ ...DEFAULT_SCORING_SETTINGS, model: 'EVIDENCE_STEP' }),
+      } as any,
+    );
+    jest.spyOn(service, 'recomputePerson').mockImplementation(async (id) => {
+      if (id === 'b') throw new RangeError('bad event');
+      return {} as any;
+    });
+
+    await expect(service.recomputeAll()).resolves.toEqual({
+      recomputedCount: 2,
+      personIds: ['a', 'c'],
+      failedPersonIds: ['b'],
+    });
+    expect(log).toHaveBeenCalledTimes(1);
+    log.mockRestore();
+  });
+
   it('recomputes a person from visit history including OVERRIDE resets and writes scores + meta inside a locked transaction', async () => {
     const personId = 'person-1';
     const people: Person[] = [{ id: personId } as Person];
