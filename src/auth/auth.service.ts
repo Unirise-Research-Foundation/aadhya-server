@@ -26,9 +26,10 @@ export class AuthService {
   async register(registerDto: RegisterDto) {
     const { username, password, name, yob } = registerDto;
 
-    // Check if user already exists
+    // The database keeps usernames unique, deleted accounts included
     const existingUser = await this.personRepository.findOne({
       where: { username },
+      withDeleted: true,
     });
 
     if (existingUser) {
