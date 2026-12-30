@@ -68,6 +68,13 @@ describe('Project O stubs and guard (D3 / spec 4.4)', () => {
     });
   });
 
+  it('rejects serial 00000, which is never issued, even with a correct check digit', () => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const id = `GA-05-DEM-00000-${checkDigit('GA-05-DEM-00000')}`;
+    const result = new IdentityService().verifyStudentId(id);
+    expect(result).toMatchObject({ valid: false, reason: expect.stringMatching(/00000/) });
+  });
+
   describe('ConsentService stub', () => {
     it('returns {allowed: true, stub: true} for MATCHING and SHOWING_TO_EMPLOYERS and logs "placeholder" without personal data', () => {
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);

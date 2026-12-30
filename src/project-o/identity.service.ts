@@ -20,6 +20,14 @@ export class IdentityService implements ProjectOIdentityService {
       };
     }
 
+    if (id.split('-')[3] === '00000') {
+      return {
+        valid: false,
+        stub: true,
+        reason: 'Serial 00000 is never issued',
+      };
+    }
+
     if (!idIsValid(id)) {
       return {
         valid: false,
