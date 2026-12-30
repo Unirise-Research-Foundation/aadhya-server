@@ -7,6 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { normalizeUserRole } from '../access/access.constants';
+import { legalConditions as legalConditionsSeed } from '../data/seed/TwinWorks_Seed.json';
 import { Intelligence } from '../entities/intelligence.entity';
 import { Person } from '../entities/person.entity';
 import { Physical } from '../entities/physical.entity';
@@ -26,6 +27,13 @@ import {
   type TwinWorksSupportDefinition,
 } from './engine';
 
+/** A legal condition on the role, as actions for the workplace. It never changes the match. */
+export interface RoleLegalCondition {
+  condition: string;
+  law: string | null;
+  actions: string[];
+}
+
 export interface RehearsePlacementResponse extends RehearseResult {
   personId: string;
   roleId: string;
@@ -35,6 +43,7 @@ export interface RehearsePlacementResponse extends RehearseResult {
   consentStub: boolean;
   consentScope: ConsentScope;
   confirmedValuesOnly: true;
+  legalConditions: RoleLegalCondition[];
 }
 
 export interface RehearseOptions {
@@ -51,6 +60,18 @@ function withoutScores(result: RehearseResult): RehearseResult {
     requiredSupports: result.requiredSupports.map((line) => ({ ...line, reason: 'Safety alarms' })),
     workplaceActions: result.workplaceActions.map((line) => ({ ...line, reason: 'Safety alarms' })),
   };
+}
+
+function describeLegalCondition(condition: string): RoleLegalCondition {
+  const texts = legalConditionsSeed as Record<
+    string,
+    string | { law: string; workplaceActions: string[] }
+  >;
+  const text = texts[condition];
+  // An id without a text still shows, so nobody misses that a condition applies
+  return typeof text === 'object'
+    ? { condition, law: text.law, actions: text.workplaceActions }
+    : { condition, law: null, actions: [] };
 }
 
 function minimumsForRole(groups: PhysicalMinimumGroups, roleId: string): Role['physicalMinimums'] {
@@ -212,6 +233,7 @@ export class TwinWorksService {
       consentStub: guardResult.consentStub,
       consentScope,
       confirmedValuesOnly: true,
+      legalConditions: (role.legalConditions ?? []).map(describeLegalCondition),
     };
   }
 }

@@ -232,6 +232,19 @@ describe('TwinWorks pure engine (D1 & D2)', () => {
       });
     });
 
+    it('says workplace change needed in both summaries when one gap is left and another score is missing', () => {
+      const res = rehearsePlacement(
+        studentsByCode['P-02'].profile,
+        { vision: 25, movement: null },
+        rolesById['R01'],
+        [],
+        supportsById,
+      );
+      expect(res.physicalReading).toBe('WORKPLACE_CHANGE_NEEDED');
+      expect(res.readingText).toBe(WORKPLACE_CHANGE_READING_TEXT);
+      expect(res.physical.find((l) => l.attr === 'movement')?.status).toBe('UNDER_RESEARCH');
+    });
+
     it('returns OK with empty physical array for a role without physical minimums', () => {
       const p02 = studentsByCode['P-02'];
       const roleNoMins: TwinWorksRoleDefinition = {

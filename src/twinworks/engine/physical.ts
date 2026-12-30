@@ -97,8 +97,8 @@ export function normalizePhysicalMap(
  * Pure physical check (spec 3.5). Never excludes a role.
  * - Missing attribute (null/undefined) -> UNDER_RESEARCH line.
  * - gap = max(0, min - value), closed = min(gap, sum(physicalHelps[s][attr])), left = gap - closed.
- * - physicalReading: UNDER_RESEARCH when any line is UNDER_RESEARCH; else WORKPLACE_CHANGE_NEEDED
- *   when any line has left > 0 (with list of not-chosen supports that help); else OK.
+ * - physicalReading: WORKPLACE_CHANGE_NEEDED when any line has left > 0 (with list of not-chosen
+ *   supports that help), as in readingText; else UNDER_RESEARCH when any line is; else OK.
  * - hearing < 30 adds draft open-point action "visual or vibrating alarm needed".
  */
 export interface EvaluatePhysicalCheckOptions {
@@ -217,10 +217,10 @@ export function evaluatePhysicalCheck(
   }
 
   let physicalReading: PhysicalReading;
-  if (hasUnderResearch) {
-    physicalReading = 'UNDER_RESEARCH';
-  } else if (hasRemainingPhysicalGap) {
+  if (hasRemainingPhysicalGap) {
     physicalReading = 'WORKPLACE_CHANGE_NEEDED';
+  } else if (hasUnderResearch) {
+    physicalReading = 'UNDER_RESEARCH';
   } else {
     physicalReading = 'OK';
   }

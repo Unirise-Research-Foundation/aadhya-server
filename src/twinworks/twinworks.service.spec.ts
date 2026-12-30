@@ -272,6 +272,30 @@ describe('TwinWorksService, DTO, and Controller (D1, D2, D3)', () => {
       expect(teacher.intelligenceLines).toHaveLength(8);
     });
 
+    it.each([
+      ['R10', 'LC-OSH-43-NIGHT'],
+      ['R17', 'LC-OSH-44-DANGEROUS'],
+    ])('lists the legal condition of %s as workplace actions', async (roleId, condition) => {
+      const { law, workplaceActions } = rawTwinWorks.legalConditions[condition];
+      const { service } = createServiceHarness();
+      for (const viewerRole of ['TEACHER', 'EMPLOYER']) {
+        const request = { personId: P02_UUID, roleId, supports: [] };
+        const res = await service.rehearse(request, { viewerRole });
+        expect(res.legalConditions).toEqual([{ condition, law, actions: workplaceActions }]);
+      }
+    });
+
+    it('lists no legal condition for a role without one, and never hides an unknown one', async () => {
+      const { service, roles } = createServiceHarness();
+      const request = { personId: P02_UUID, roleId: 'R01', supports: [] };
+      expect((await service.rehearse(request)).legalConditions).toEqual([]);
+
+      roles.find((role) => role.id === 'R01')!.legalConditions = ['LC-NEW'];
+      expect((await service.rehearse(request)).legalConditions).toEqual([
+        { condition: 'LC-NEW', law: null, actions: [] },
+      ]);
+    });
+
     it('counts a physical score with too few answers for a band as not known yet', async () => {
       const { service, lensService } = createServiceHarness();
       const request = { personId: P06_UUID, roleId: 'I01', supports: [] };
