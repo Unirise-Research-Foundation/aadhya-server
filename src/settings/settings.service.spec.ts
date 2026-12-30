@@ -174,6 +174,19 @@ describe('SettingsService', () => {
       expect(mockRepository.findOne).toHaveBeenCalledTimes(2);
     });
 
+    it('sees a change saved by another server within seconds', async () => {
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+      try {
+        store.set('scoring.model', { key: 'scoring.model', value: 'LEGACY_SUM' } as Setting);
+        expect(await service.get('scoring.model')).toBe('LEGACY_SUM');
+        store.set('scoring.model', { key: 'scoring.model', value: 'EVIDENCE_STEP' } as Setting);
+        clock.mockReturnValue(1_000_000 + 10_000);
+        expect(await service.get('scoring.model')).toBe('EVIDENCE_STEP');
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
     it('clones object settings so caller mutations do not pollute cache', async () => {
       const bands = await service.get('scoring.bands');
       bands.GREEN = 99;
@@ -187,8 +200,11 @@ describe('SettingsService', () => {
       await expect(service.set('scoring.model', 'EVIDENCE_STEP')).resolves.toBeDefined();
       await expect(service.set('scoring.stepRate', 0.01)).resolves.toBeDefined();
       await expect(service.set('scoring.stepRate', 0.5)).resolves.toBeDefined();
+      await expect(service.set('scoring.floor', 0)).resolves.toBeDefined();
+      await expect(service.set('scoring.cap', 100)).resolves.toBeDefined();
       await expect(service.set('scoring.start', 0)).resolves.toBeDefined();
       await expect(service.set('scoring.start', 100)).resolves.toBeDefined();
+      await expect(service.set('scoring.start', 50)).resolves.toBeDefined();
       await expect(service.set('scoring.cap', 90)).resolves.toBeDefined();
       await expect(service.set('scoring.floor', 10)).resolves.toBeDefined();
       await expect(service.set('scoring.partialStrength', 1)).resolves.toBeDefined();
@@ -210,6 +226,17 @@ describe('SettingsService', () => {
         }),
       ).resolves.toBeDefined();
       await expect(service.set('lens.requireAll64', false)).resolves.toBeDefined();
+    });
+
+    it('keeps the start score between the minimum and the maximum, whichever one changes', async () => {
+      await expect(service.set('scoring.start', 4)).rejects.toThrow(BadRequestException);
+      await expect(service.set('scoring.start', 96)).rejects.toThrow(BadRequestException);
+      await expect(service.set('scoring.floor', 51)).rejects.toThrow(BadRequestException);
+      await expect(service.set('scoring.cap', 49)).rejects.toThrow(BadRequestException);
+      expect(store.size).toBe(0);
+
+      await expect(service.set('scoring.start', 5)).resolves.toBeDefined();
+      await expect(service.set('scoring.start', 95)).resolves.toBeDefined();
     });
 
     it('holds the agreed vision/movement minimums for all 33 roles', () => {

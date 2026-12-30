@@ -19,9 +19,15 @@ export interface SetSettingOptions {
   effectiveFrom?: Date;
 }
 
+/** Another server may save a setting, and only its own copy is cleared then. */
+const CACHE_MS = 5_000;
+
 @Injectable()
 export class SettingsService {
-  private readonly cache = new Map<SettingsKey, SettingsValueMap[SettingsKey]>();
+  private readonly cache = new Map<
+    SettingsKey,
+    { value: SettingsValueMap[SettingsKey]; expiresAt: number }
+  >();
 
   constructor(
     @InjectRepository(Setting)
@@ -33,8 +39,9 @@ export class SettingsService {
       throw new BadRequestException(`Unknown setting key: ${String(key)}`);
     }
 
-    if (this.cache.has(key)) {
-      return cloneSettingValue(this.cache.get(key) as SettingsValueMap[K]);
+    const cached = this.cache.get(key);
+    if (cached && Date.now() < cached.expiresAt) {
+      return cloneSettingValue(cached.value as SettingsValueMap[K]);
     }
 
     const row = await this.settingRepository.findOne({ where: { key } });
@@ -44,7 +51,7 @@ export class SettingsService {
         : DEFAULT_SETTINGS_VALUES[key];
 
     const stored = cloneSettingValue(resolved);
-    this.cache.set(key, stored);
+    this.cache.set(key, { value: stored, expiresAt: Date.now() + CACHE_MS });
     return cloneSettingValue(stored);
   }
 
@@ -59,7 +66,10 @@ export class SettingsService {
           ? rowMap.get(key)
           : DEFAULT_SETTINGS_VALUES[key];
       const cloned = cloneSettingValue(value);
-      this.cache.set(key, cloned as SettingsValueMap[SettingsKey]);
+      this.cache.set(key, {
+        value: cloned as SettingsValueMap[SettingsKey],
+        expiresAt: Date.now() + CACHE_MS,
+      });
       result[key] = cloneSettingValue(cloned);
     }
     return result as SettingsValueMap;
@@ -103,20 +113,17 @@ export class SettingsService {
       throw new BadRequestException(validationError);
     }
 
-    if (key === 'scoring.cap') {
-      const currentFloor = await this.get('scoring.floor');
-      if ((value as number) <= currentFloor) {
+    if (key === 'scoring.start' || key === 'scoring.cap' || key === 'scoring.floor') {
+      const next = { ...(await this.getAll()), [key]: value };
+      const { 'scoring.floor': floor, 'scoring.start': start, 'scoring.cap': cap } = next;
+      if (floor >= cap) {
         throw new BadRequestException(
-          `scoring.cap (${String(value)}) must be greater than scoring.floor (${currentFloor})`,
+          `scoring.floor (${floor}) must be less than scoring.cap (${cap})`,
         );
       }
-    }
-
-    if (key === 'scoring.floor') {
-      const currentCap = await this.get('scoring.cap');
-      if ((value as number) >= currentCap) {
+      if (start < floor || start > cap) {
         throw new BadRequestException(
-          `scoring.floor (${String(value)}) must be less than scoring.cap (${currentCap})`,
+          `scoring.start (${start}) must be between scoring.floor (${floor}) and scoring.cap (${cap})`,
         );
       }
     }
