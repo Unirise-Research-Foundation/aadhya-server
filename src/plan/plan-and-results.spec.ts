@@ -284,12 +284,12 @@ describe('E3: Lens results, Living Plan, and Employer consent-scoped rehearsal r
   });
 
   describe('GET /plan/:personId (Living Plan)', () => {
-    const buildPlanService = () => {
+    const buildPlanService = (model: 'LEGACY_SUM' | 'EVIDENCE_STEP' = 'EVIDENCE_STEP') => {
       const person = { id: STUDENT_ID, name: 'Asha', deletedAt: null } as unknown as Person;
       const physical = {
         id: 'phys-1',
         personId: STUDENT_ID,
-        data: { vision: 80, movement: 70 },
+        data: { vision: 80, movement: 70, smell: 60 },
         meta: { vision: { clearCount12m: 6, lastEvidenceAt: '2026-12-01T00:00:00Z' } },
       } as unknown as Physical;
 
@@ -298,9 +298,22 @@ describe('E3: Lens results, Living Plan, and Employer consent-scoped rehearsal r
           findOne: jest.fn(async ({ where }: any) => (where.id === STUDENT_ID ? person : null)),
         } as any,
         { findOne: jest.fn(async () => physical) } as any,
-        buildLensService('EVIDENCE_STEP', physical),
+        buildLensService(model, physical),
       );
     };
+
+    it.each(['URF_ADMIN', 'TEACHER', 'PARENT'])(
+      'shows a %s an area as available only once it has enough answers',
+      async (viewerRole) => {
+        const available = async (model: 'LEGACY_SUM' | 'EVIDENCE_STEP') => {
+          const plan = await buildPlanService(model).getLivingPlan(STUDENT_ID, { viewerRole, now });
+          return plan.physical.filter((p) => p.status === 'AVAILABLE').map((p) => p.attribute);
+        };
+        await expect(available('EVIDENCE_STEP')).resolves.toEqual(['vision']);
+        // The old scoring counts no answers: any stored score is available
+        await expect(available('LEGACY_SUM')).resolves.toEqual(['vision', 'movement', 'smell']);
+      },
+    );
 
     it('allows PARENT to read living plan of own child ONLY, denies other child, and returns ZERO numbers to PARENT', async () => {
       const { guard } = createAccessHarness();

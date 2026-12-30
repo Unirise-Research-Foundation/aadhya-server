@@ -57,13 +57,14 @@ export class PlanService {
       throw new NotFoundException(`Person with ID ${personId} not found`);
     }
 
-    const [{ scoringModel, results: intelligences }, physical, physicalResults] = await Promise.all(
-      [
+    const [{ scoringModel, results: intelligences }, physical, physicalResults, allPhysical] =
+      await Promise.all([
         this.lensService.getResults(personId, options),
         this.physicalRepository.findOne({ where: { personId } }),
         this.lensService.getPhysicalResults(personId, options),
-      ],
-    );
+        // Only URF_ADMIN gets all seven areas; used for the status alone, never sent on
+        this.lensService.getPhysicalResults(personId, { ...options, viewerRole: 'URF_ADMIN' }),
+      ]);
 
     const topStrengths = intelligences
       .filter((i) => i.top3)
@@ -80,9 +81,12 @@ export class PlanService {
     const physicalEntries: LivingPlanPhysicalEntry[] = PHYSICAL_ATTRIBUTES.map((attr) => {
       const raw = physical?.data?.[attr];
       const hasVal = raw !== undefined && raw !== null && Number.isFinite(Number(raw));
+      const band = allPhysical.results.find((r) => r.attribute === attr)?.band;
+      // The old scoring has no bands, so there a stored value is enough
+      const available = hasVal && (scoringModel === 'LEGACY_SUM' || band !== 'UNDER_RESEARCH');
       const entry: LivingPlanPhysicalEntry = {
         attribute: attr,
-        status: hasVal ? 'AVAILABLE' : 'UNDER_RESEARCH',
+        status: available ? 'AVAILABLE' : 'UNDER_RESEARCH',
       };
       const result = physicalResults.results.find((r) => r.attribute === attr);
       if (result) {
