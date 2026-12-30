@@ -27,6 +27,8 @@ export class PersonService {
       .createQueryBuilder('person')
       .where('person.deletedAt IS NULL')
       .orderBy('person.createdAt', 'DESC')
+      // Accounts made in one import share a time; without this a page may skip some
+      .addOrderBy('person.id', 'ASC')
       .skip((page - 1) * limit)
       .take(limit)
       .getManyAndCount();

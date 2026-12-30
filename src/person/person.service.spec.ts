@@ -55,6 +55,19 @@ describe('PersonService', () => {
     expect(service).toBeDefined();
   });
 
+  it('orders people with the same creation time, so no page repeats or skips one', async () => {
+    const orders: string[] = [];
+    const query: any = { getManyAndCount: async () => [[], 0] };
+    for (const step of ['where', 'skip', 'take']) query[step] = () => query;
+    query.orderBy = query.addOrderBy = (column: string) => {
+      orders.push(column);
+      return query;
+    };
+    mockPersonRepository.createQueryBuilder.mockReturnValueOnce(query);
+    await service.getAllPersons(2, 1000);
+    expect(orders).toEqual(['person.createdAt', 'person.id']);
+  });
+
   it('getMyChildren queries Relationships repository via find()', async () => {
     const child = {
       id: 'child-1',
