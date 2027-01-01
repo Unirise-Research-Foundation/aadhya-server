@@ -80,7 +80,11 @@ export class PlanService {
 
     const physicalEntries: LivingPlanPhysicalEntry[] = PHYSICAL_ATTRIBUTES.map((attr) => {
       const raw = physical?.data?.[attr];
-      const hasVal = raw !== undefined && raw !== null && Number.isFinite(Number(raw));
+      // data holds the old scores. Under the new scoring every area of a record has a score
+      const hasVal =
+        scoringModel === 'EVIDENCE_STEP'
+          ? Boolean(physical)
+          : raw !== undefined && raw !== null && Number.isFinite(Number(raw));
       const band = allPhysical.results.find((r) => r.attribute === attr)?.band;
       // The old scoring has no bands, so there a stored value is enough
       const available = hasVal && (scoringModel === 'LEGACY_SUM' || band !== 'UNDER_RESEARCH');

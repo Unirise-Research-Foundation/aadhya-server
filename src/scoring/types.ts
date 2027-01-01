@@ -122,6 +122,8 @@ export interface ScoreMetaEntry {
   lastEvidenceAt: string | null;
   band: ScoringBand;
   reCheckDue: boolean;
+  /** The EVIDENCE_STEP score, for physical attributes only: see physical-scores.ts. */
+  score?: number;
 }
 
 export type ScoreMetaMap = Record<string, ScoreMetaEntry>;

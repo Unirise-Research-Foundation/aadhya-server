@@ -6,6 +6,14 @@ import { Physical } from '../entities/physical.entity';
 import { Activity } from '../entities/activity.entity';
 import { Assessment } from '../entities/assessment.entity';
 import { filterActiveActivitiesForVersion } from './active-activities.helper';
+import {
+  INTELLIGENCE_KEYS,
+  readOldScore,
+  toActivityAttributeKey,
+  toLegacyIntelligenceKey,
+} from '../constants/intelligence.constants';
+import { readNewPhysicalScores } from '../scoring/physical-scores';
+import { SettingsService } from '../settings/settings.service';
 
 const PHYSICAL_ATTRIBUTES = [
   'vision',
@@ -70,6 +78,7 @@ export class ActivitiesService {
     private readonly activityRepository: Repository<Activity>,
     @InjectRepository(Assessment)
     private readonly assessmentRepository: Repository<Assessment>,
+    private readonly settingsService: SettingsService,
   ) {
     this.loadActivities();
   }
@@ -336,6 +345,7 @@ export class ActivitiesService {
     await this.activityRepository.softRemove(activity);
   }
 
+  /** Only the scores of the scoring method that is on; the record holds both. */
   async getIntelligences(personId: string): Promise<{ intelligences: Record<string, number> }> {
     const intelligence = await this.intelligenceRepository.findOne({
       where: { personId },
@@ -353,8 +363,17 @@ export class ActivitiesService {
       };
     }
 
+    const { model, start } = await this.settingsService.getScoringSettings();
     return {
-      intelligences: intelligence.data,
+      intelligences: Object.fromEntries(
+        INTELLIGENCE_KEYS.map((key) => {
+          if (model === 'EVIDENCE_STEP') {
+            const name = toLegacyIntelligenceKey(key);
+            return [name, Number(intelligence.data[name] ?? start)];
+          }
+          return [toActivityAttributeKey(key), readOldScore(intelligence, key, start)];
+        }),
+      ),
     };
   }
 
@@ -362,6 +381,11 @@ export class ActivitiesService {
     const physical = await this.physicalRepository.findOne({
       where: { personId },
     });
+
+    const { model, start } = await this.settingsService.getScoringSettings();
+    if (physical && model === 'EVIDENCE_STEP') {
+      return { physical: readNewPhysicalScores(physical, start) };
+    }
 
     if (!physical || !physical.data) {
       const baseScore = this.activitiesData.scoring.baseScore;
@@ -372,6 +396,9 @@ export class ActivitiesService {
       return { physical: initialScores };
     }
 
-    return { physical: physical.data };
+    // A student who only answered under the new scoring has no old scores
+    return Object.keys(physical.data).length > 0
+      ? { physical: physical.data }
+      : { physical: Object.fromEntries(PHYSICAL_ATTRIBUTES.map((attr) => [attr, start])) };
   }
 }

@@ -1,3 +1,5 @@
+import type { ScoringModel } from '../scoring/types';
+
 export const INTELLIGENCE_KEYS = [
   'spa',
   'kin',
@@ -148,5 +150,28 @@ export function readOldScore(
     record?.data?.[INTELLIGENCE_KEY_TO_ACTIVITY_ATTRIBUTE[key]] ??
       (record?.meta?.[legacyKey] ? undefined : record?.data?.[legacyKey]) ??
       start,
+  );
+}
+
+/**
+ * One record holds the scores of both methods under different names. This keeps only those of one:
+ * EVIDENCE_STEP uses the uppercase names, LEGACY_SUM the rest (see readOldScore for the exception).
+ */
+export function scoresOfModel(
+  record: { data?: Record<string, number> | null; meta?: Record<string, unknown> | null },
+  model: ScoringModel,
+): Record<string, number> {
+  const isNew = (name: string) => name in LEGACY_TO_INTELLIGENCE_KEY;
+  return Object.fromEntries(
+    Object.entries(record.data ?? {}).filter(([name]) => {
+      if (model === 'EVIDENCE_STEP' || !isNew(name)) {
+        return isNew(name) === (model === 'EVIDENCE_STEP');
+      }
+      const oldName =
+        INTELLIGENCE_KEY_TO_ACTIVITY_ATTRIBUTE[
+          LEGACY_TO_INTELLIGENCE_KEY[name as LegacyIntelligenceKey]
+        ];
+      return !record.meta?.[name] && record.data?.[oldName] === undefined;
+    }),
   );
 }

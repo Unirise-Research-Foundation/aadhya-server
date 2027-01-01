@@ -32,6 +32,7 @@ import {
   type ScoringSettings,
 } from '../scoring';
 import { buildLensViews, type LensView } from '../scoring/lens-views';
+import { readNewPhysicalScore } from '../scoring/physical-scores';
 import {
   isPhysicalResponse,
   resolvePhysicalKeyForResponse,
@@ -389,10 +390,9 @@ export class LensService {
           .filter((event) => event !== null),
         { settings, now },
       );
-      const meta = evidenceStep ? physical?.meta?.[attribute] : undefined;
-      // Without meta the number is an old sum, which the new scoring does not show.
-      // shortcut: both methods share this one number, so going back to the old scoring shows the new one
-      const stored = evidenceStep && !meta ? undefined : physical?.data?.[attribute];
+      const stored = evidenceStep
+        ? readNewPhysicalScore(physical, attribute)
+        : physical?.data?.[attribute];
       const score = Number(stored ?? settings.start);
       const band = getBand(score, clearCount12m, settings);
       const hideNumber = evidenceStep && band === 'UNDER_RESEARCH' && !isUrfAdmin;

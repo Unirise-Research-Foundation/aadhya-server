@@ -4,6 +4,7 @@ import { DataSource, EntityManager, FindOptionsWhere, IsNull, Repository } from 
 import { filterActiveActivitiesForVersion } from '../activities/active-activities.helper';
 import {
   INTELLIGENCE_KEYS,
+  scoresOfModel,
   toIntelligenceKey,
   toLegacyIntelligenceKey,
   type IntelligenceKey,
@@ -34,6 +35,11 @@ import {
   type ScoringEvent,
   type ScoringSettings,
 } from '../scoring';
+import {
+  hasOverwrittenPhysicalScores,
+  readNewPhysicalScores,
+  separatePhysicalScores,
+} from '../scoring/physical-scores';
 import { toRecomputeEvent } from '../scoring/scoring-recompute.service';
 import { SettingsService } from '../settings/settings.service';
 import { CreateResponseDto } from './dto/create-response.dto';
@@ -466,7 +472,7 @@ export class ResponsesService {
         physical,
         personId,
         baseScore,
-        LEGACY_INTELLIGENCE_ATTRIBUTES,
+        physical ? PHYSICAL_ATTRIBUTES : LEGACY_INTELLIGENCE_ATTRIBUTES,
       );
       const domainData = domainRecord.data!;
 
@@ -540,10 +546,12 @@ export class ResponsesService {
         domainRecord,
       );
 
+      // The intelligence record also holds the scores of the new scoring
+      const scores = physical ? domainData : scoresOfModel(domainRecord, 'LEGACY_SUM');
       return {
-        scores: domainData,
+        scores,
         domain,
-        ...(domain === 'intelligence' ? { intelligences: domainData } : {}),
+        ...(domain === 'intelligence' ? { intelligences: scores } : {}),
       };
     });
   }
@@ -553,10 +561,9 @@ export class ResponsesService {
     isPhysical: boolean,
     personId: string,
     startScore: number,
-    intelligenceKeys: ReadonlyArray<string>,
+    keys: ReadonlyArray<string>,
   ): Promise<Intelligence | Physical> {
     const entityClass = isPhysical ? Physical : Intelligence;
-    const keys = isPhysical ? PHYSICAL_ATTRIBUTES : intelligenceKeys;
 
     const buildInitialScores = (): Record<string, number> => {
       const scores: Record<string, number> = {};
@@ -590,6 +597,11 @@ export class ResponsesService {
 
     if (!record) {
       throw new NotFoundException(`Could not lock score record for person ${personId}`);
+    }
+
+    if (isPhysical && hasOverwrittenPhysicalScores(record)) {
+      const answers = await manager.getRepository(Response).find({ where: { personId } });
+      separatePhysicalScores(record, answers);
     }
 
     if (!record.data) {
@@ -740,9 +752,14 @@ export class ResponsesService {
               physical,
               personId,
               settings.start,
-              INTELLIGENCE_KEYS.map((k) => toLegacyIntelligenceKey(k)),
+              // Old physical scores have the same names, so none are filled in here
+              physical ? [] : INTELLIGENCE_KEYS.map((k) => toLegacyIntelligenceKey(k)),
             )
           : null;
+      const readScores = (record: Intelligence | Physical): Record<string, number> =>
+        physical
+          ? readNewPhysicalScores(record, settings.start)
+          : scoresOfModel(record, 'EVIDENCE_STEP');
       if (!scoreRecord) {
         await manager
           .createQueryBuilder(Person, 'person')
@@ -793,7 +810,7 @@ export class ResponsesService {
         // Capture scoreAtVisitStart at open
         const startSnapshot: Record<string, number> = {};
         const startScores =
-          scoreRecord?.data ??
+          (scoreRecord && readScores(scoreRecord)) ??
           (await this.replayScores(manager, personId, physical, settings, now));
         if (physical) {
           for (const attr of PHYSICAL_ATTRIBUTES) {
@@ -987,7 +1004,7 @@ export class ResponsesService {
         ? (await this.replayScores(manager, personId, physical, settings, now))[storageKey]
         : applyBatch(startScore, batchEvents, settings);
 
-      const previousLiveScore = Number(scoreRecord.data[storageKey] ?? settings.start);
+      const previousLiveScore = Number(readScores(scoreRecord)[storageKey] ?? settings.start);
       savedResponse.previousScore = previousLiveScore;
       savedResponse.newScore = newScore;
       savedResponse.scoreChange = newScore - previousLiveScore;
@@ -1018,10 +1035,12 @@ export class ResponsesService {
       const band = getBand(newScore, clearCount12m, settings);
       const reCheckDue = isReCheckDue(lastEvidenceAt, now, settings);
 
-      scoreRecord.data = {
-        ...scoreRecord.data,
-        [storageKey]: newScore,
-      };
+      if (!physical) {
+        scoreRecord.data = {
+          ...scoreRecord.data,
+          [storageKey]: newScore,
+        };
+      }
       scoreRecord.meta = {
         ...(scoreRecord.meta ?? {}),
         [storageKey]: {
@@ -1029,6 +1048,7 @@ export class ResponsesService {
           lastEvidenceAt: lastEvidenceAt ? lastEvidenceAt.toISOString() : null,
           band,
           reCheckDue,
+          ...(physical ? { score: newScore } : {}),
         },
       };
 
@@ -1037,10 +1057,12 @@ export class ResponsesService {
         : manager.getRepository(Intelligence);
       await (scoreRepo as Repository<any>).save(scoreRecord);
 
+      const scores = readScores(scoreRecord);
+
       return {
-        scores: scoreRecord.data,
+        scores,
         domain,
-        ...(physical ? {} : { intelligences: scoreRecord.data }),
+        ...(physical ? {} : { intelligences: scores }),
         meta: scoreRecord.meta,
         visitId: visit.id,
         visitClosed: visit.closedAt !== null,

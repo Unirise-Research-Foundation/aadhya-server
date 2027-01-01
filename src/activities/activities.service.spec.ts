@@ -12,6 +12,7 @@ describe('ActivitiesService', () => {
         save,
       } as any,
       { findOne: async () => second } as any,
+      {} as any,
     );
 
     await service.updateActivity('act', { assessmentId: 'a2' } as any);

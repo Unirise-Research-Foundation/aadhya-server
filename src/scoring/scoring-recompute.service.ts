@@ -2,6 +2,7 @@ import { ConflictException, Injectable, Logger, NotFoundException } from '@nestj
 import { DataSource, type EntityManager } from 'typeorm';
 import {
   INTELLIGENCE_KEYS,
+  scoresOfModel,
   toIntelligenceKey,
   toLegacyIntelligenceKey,
   type IntelligenceKey,
@@ -17,6 +18,7 @@ import { Physical } from '../entities/physical.entity';
 import { Response } from '../entities/response.entity';
 import { SettingsService } from '../settings/settings.service';
 import { lensAnswerToEvent, observationToEvent, recompute } from './evidence-step';
+import { readNewPhysicalScores, separatePhysicalScores } from './physical-scores';
 import type { RecomputeEvent, RespondentRole, ScoreMetaMap, ScoringSettings } from './types';
 
 export interface RecomputePersonResult {
@@ -261,11 +263,7 @@ export class ScoringRecomputeService {
     return record;
   }
 
-  private async lockOrCreatePhysical(
-    manager: EntityManager,
-    personId: string,
-    startScore: number,
-  ): Promise<Physical> {
+  private async lockOrCreatePhysical(manager: EntityManager, personId: string): Promise<Physical> {
     let record = await manager
       .createQueryBuilder(Physical, 'score')
       .setLock('pessimistic_write')
@@ -273,15 +271,12 @@ export class ScoringRecomputeService {
       .getOne();
 
     if (!record) {
-      const initialData: Record<string, number> = {};
-      for (const attr of PHYSICAL_ATTRIBUTES) {
-        initialData[attr] = startScore;
-      }
+      // data holds the old scores, and this person has none
       await manager
         .createQueryBuilder()
         .insert()
         .into(Physical)
-        .values({ personId, data: initialData as any, meta: {} })
+        .values({ personId, data: {}, meta: {} })
         .orIgnore()
         .execute();
 
@@ -356,7 +351,7 @@ export class ScoringRecomputeService {
     intelligenceRecord.meta = nextIntelMeta;
     await manager.getRepository(Intelligence).save(intelligenceRecord);
 
-    return { data: nextIntelData, meta: nextIntelMeta };
+    return { data: scoresOfModel(intelligenceRecord, settings.model), meta: nextIntelMeta };
   }
 
   /** A recompute replaces the old sums, so it must not run while they are still in use. */
@@ -443,7 +438,7 @@ export class ScoringRecomputeService {
 
       let physicalOutput: { data: Record<string, number>; meta: ScoreMetaMap } | undefined;
       const existingPhysical = hasPhysicalEvents
-        ? await this.lockOrCreatePhysical(manager, personId, settings.start)
+        ? await this.lockOrCreatePhysical(manager, personId)
         : await manager
             .createQueryBuilder(Physical, 'score')
             .setLock('pessimistic_write')
@@ -451,28 +446,30 @@ export class ScoringRecomputeService {
             .getOne();
 
       if (existingPhysical) {
-        const nextPhysData: Record<string, number> = { ...(existingPhysical.data ?? {}) };
+        separatePhysicalScores(existingPhysical, responses);
         const nextPhysMeta: ScoreMetaMap = { ...(existingPhysical.meta ?? {}) };
         for (const attr of PHYSICAL_ATTRIBUTES) {
           const result = recompute(physicalEventsByKey.get(attr) ?? [], { settings, now });
-          nextPhysData[attr] = result.score;
           nextPhysMeta[attr] = {
+            score: result.score,
             clearCount12m: result.clearCount12m,
             lastEvidenceAt: result.lastEvidenceAt ? result.lastEvidenceAt.toISOString() : null,
             band: result.band,
             reCheckDue: result.reCheckDue,
           };
         }
-        existingPhysical.data = nextPhysData;
         existingPhysical.meta = nextPhysMeta;
         await manager.getRepository(Physical).save(existingPhysical);
-        physicalOutput = { data: nextPhysData, meta: nextPhysMeta };
+        physicalOutput = {
+          data: readNewPhysicalScores(existingPhysical, settings.start),
+          meta: nextPhysMeta,
+        };
       }
 
       return {
         personId,
         intelligence: {
-          data: nextIntelData,
+          data: scoresOfModel(intelligenceRecord, settings.model),
           meta: nextIntelMeta,
         },
         ...(physicalOutput ? { physical: physicalOutput } : {}),
