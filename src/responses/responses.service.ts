@@ -331,6 +331,16 @@ export class ResponsesService {
       .map(withoutScores);
   }
 
+  /** The caller's own answers for their own pages: only one scoring method's, for admins too. */
+  async findOwnHistory(viewer: { id: string; role?: string }): Promise<Partial<Response>[]> {
+    const rows = await this.findByPerson(viewer.id);
+    const evidenceStep = (await this.settingsService.get('scoring.model')) === 'EVIDENCE_STEP';
+    return await this.forViewer(
+      rows.filter((row) => row.kind === 'ANSWER' && Boolean(row.source) === evidenceStep),
+      viewer,
+    );
+  }
+
   /** The answers the viewer gave about one person, without scores. */
   async findOwnAnswersAbout(
     personId: string,

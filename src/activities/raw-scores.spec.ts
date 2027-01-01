@@ -1,6 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { getMetadataArgsStorage } from 'typeorm';
 import { Response } from '../entities/response.entity';
+import { ResponsesController } from '../responses/responses.controller';
 import { ResponsesService } from '../responses/responses.service';
 import { SettingsService } from '../settings/settings.service';
 import { ActivitiesController } from './activities.controller';
@@ -132,5 +133,22 @@ describe('Raw scores on the older routes', () => {
     await expect(service.getPersonStats('s1', 'STUDENT')).resolves.not.toHaveProperty(
       'totalScoreGained',
     );
+  });
+
+  it("show an admin's own progress with one method's answers only, also after a switch back", async () => {
+    const admin = { id: 'a1', role: 'URF_ADMIN' };
+    const oldAnswer = { ...row, id: 'old', observerId: null, metadata: { answeredBy: 'a1' } };
+    const newAnswer = { ...row, id: 'new', observerId: 'a1', source: 'LENS', newScore: 78 };
+    const override = { ...newAnswer, id: 'change', kind: 'OVERRIDE', source: 'OVERRIDE' };
+    const rows = [oldAnswer, newAnswer, override];
+
+    for (const [model, shown] of [
+      ['LEGACY_SUM', oldAnswer],
+      ['EVIDENCE_STEP', newAnswer],
+      ['LEGACY_SUM', oldAnswer],
+    ] as const) {
+      const controller = new ResponsesController(responsesFor(model, rows));
+      await expect(controller.getMyResponses(admin)).resolves.toEqual([shown]);
+    }
   });
 });

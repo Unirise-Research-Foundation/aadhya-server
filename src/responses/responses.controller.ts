@@ -164,8 +164,7 @@ export class ResponsesController {
         forLens,
       );
     }
-    const rows = await this.responsesService.findByPerson(callerId);
-    return await this.responsesService.forViewer(rows, user);
+    return await this.responsesService.findOwnHistory({ id: callerId, role: user.role });
   }
 
   @Get('my-stats')
