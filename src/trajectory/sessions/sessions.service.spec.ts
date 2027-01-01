@@ -840,7 +840,7 @@ describe('TwinWorks rehearsal mapping pure helper', () => {
   });
 });
 
-describe('Fairness report helper & admin-only endpoint (C4)', () => {
+describe('Fairness report helper & admin-only endpoint', () => {
   it('computes mean observer scores per intelligence by shade and gender and flags groups with n < 5', () => {
     const records: FairnessObservationRecord[] = [
       // 5 distinct students with shade purpleHEAR & gender F on nat

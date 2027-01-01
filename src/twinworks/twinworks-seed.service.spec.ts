@@ -64,7 +64,7 @@ function createSeedHarness() {
   return { seeder, roles, supports, dataSource };
 }
 
-describe('TwinWorksSeedService (D1)', () => {
+describe('TwinWorksSeedService', () => {
   it('seeds 33 roles (R01-R25, I01-I08) and 7 supports with physical minimums and physicalHelps idempotently', async () => {
     const { seeder, roles, supports, dataSource } = createSeedHarness();
 

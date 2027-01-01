@@ -88,7 +88,7 @@ function buildLensService(
   );
 }
 
-describe('E3: Lens results, Living Plan, and Employer consent-scoped rehearsal read', () => {
+describe('Lens results, Living Plan, and Employer consent-scoped rehearsal read', () => {
   beforeEach(() => {
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
   });

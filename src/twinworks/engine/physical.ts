@@ -94,7 +94,7 @@ export function normalizePhysicalMap(
 }
 
 /**
- * Pure physical check (spec 3.5). Never excludes a role.
+ * Pure physical check. Never excludes a role.
  * - Missing attribute (null/undefined) -> UNDER_RESEARCH line.
  * - gap = max(0, min - value), closed = min(gap, sum(physicalHelps[s][attr])), left = gap - closed.
  * - physicalReading: WORKPLACE_CHANGE_NEEDED when any line has left > 0 (with list of not-chosen

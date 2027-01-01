@@ -21,7 +21,7 @@ const PHYSICAL_ATTRIBUTE_SET: ReadonlySet<string> = new Set(PHYSICAL_ATTRIBUTES)
 
 /**
  * Normalises a physical attribute key to one of the 7 seeded Physical keys.
- * Per build spec / BRIEF rule 4, "mobility" maps to "movement".
+ * The word "mobility" in URF's material maps to "movement".
  */
 export function toPhysicalAttributeKey(
   key: string | null | undefined,

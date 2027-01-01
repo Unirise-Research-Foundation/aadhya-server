@@ -1,4 +1,4 @@
-// Pure fairness report helper (C4).
+// Pure fairness report helper.
 // Computes mean observer scores per intelligence grouped by shade and by gender,
 // flagging small groups (n < smallGroupMin, default 5) as "too few to compare".
 // Zero Nest or TypeORM imports. Never includes PII in returned output.

@@ -44,7 +44,7 @@ function assertNonNegativeHelp(value: unknown, label: string): number {
 
 /**
  * Checks whether an override entry is confirmed and therefore eligible
- * to count in TwinWorks matching (spec 3.1 / 4.3).
+ * to count in TwinWorks matching.
  */
 export function isConfirmedOverride(
   override: IntelligenceOverrideEntry | null | undefined,

@@ -1,6 +1,6 @@
-# Lens D2, Scoring, and Access Implementation Notes
+# Lens, Scoring, and Access Implementation Notes
 
-This document lists every module, database change, endpoint, setting, permission, and open point added for Lens D2, Trajectory sessions, TwinWorks rehearsal, Project O stubs, and role-based access control.
+This document lists every module, database change, endpoint, setting, permission, and open point added for Lens, Trajectory sessions, TwinWorks rehearsal, Project O stubs, and role-based access control.
 
 ## 1. New NestJS Modules
 
@@ -101,7 +101,7 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 
 - `GET /persons`, `POST /persons`, `PUT /persons/:personId`, `DELETE /persons/:personId`: `URF_ADMIN` only (`settings.edit`). `POST` needs `username` and `password` and creates a `STUDENT`. Admins cannot delete their own account.
 - `PUT /persons/:personId/role`: Body `{ role }`, one of the six roles. `URF_ADMIN` only, whatever `role_permissions` says. Admins cannot change their own role. Use it to set accounts back to `FACILITATOR` after `1768500607000` turned them into `TEACHER`; that migration keeps no record of the old role.
-- `GET /v1/lens/instruments/:code` and `/v1/lens/assessments/*`: the ZERO_FLOOR_V1 questionnaire from the D1 branch. Starting one needs `lens.submit` for the student; afterwards only the person who started it or a `URF_ADMIN` can open it. Parents and students get bands only. Answers stay in `lens_assessments` and do not feed the shared scores. The web app no longer starts these records; it only reads the translated statements.
+- `GET /v1/lens/instruments/:code` and `/v1/lens/assessments/*`: the earlier ZERO_FLOOR_V1 questionnaire. Starting one needs `lens.submit` for the student; afterwards only the person who started it or a `URF_ADMIN` can open it. Parents and students get bands only. Answers stay in `lens_assessments` and do not feed the shared scores. The web app no longer starts these records; it only reads the translated statements.
 - `GET /persons/:personId`: Requires `plan.read` or self.
 - `GET /activities/intelligences/:personId`: Requires `score.history.read` or self. Returns the eight scores of the scoring method that is on, never those of both. Under `EVIDENCE_STEP` it returns `403` to non-admins, also for their own record.
 - `GET /activities/physical`, `GET /activities/physical/:personId`: `URF_ADMIN` only, under both models. Returns the scores of the scoring method that is on. Everyone else uses `GET /lens/:personId/physical`.
@@ -177,6 +177,18 @@ Active link-type grants in `link_type_permissions`:
 - Session notes do not change a view. They still change the stored running score, which TwinWorks reads.
 - Check: teacher `[1,1,1,1,1,1,2,2]` = 77.3, parent 8 x code 4 = 26.8, average 52.1, flag on.
 
+## 6b. Scoring Rules (`EVIDENCE_STEP`)
+
+The code is in `src/scoring/evidence-step.ts`, the reference maths in `docs/scoring/scoring-model/evidence_step_model.py`, and the reference values in `src/scoring/evidence-step.spec.ts`. The numbers below are the defaults of the settings in section 4.
+
+- **One answer:** `share = stepRate * strength`, then `score = score + share * (target - score)`, kept between `scoring.floor` and `scoring.cap`. From 50, "Completely agree" gives 55.
+- **One visit:** all its answers count together, in any order. `alpha = 1 - product(1 - stepRate * strength)`, `target` is the average of the targets weighted by strength, and `score = start + alpha * (target - start)`, where `start` is the score at the start of the visit. Visits are applied in date order.
+- **Lens answer codes:** 1 = target 100, strength 1; 2 = target 100, strength 0.75; 3 = no change; 4 = target 0, strength 0.75; 5 = target 0, strength 1.
+- **Observer scores:** 3 = target 100, strength 1; 2 = target 100, strength 0.5; 1 = no change; 0 = target 0, strength 0.5 x the role weight, and no change when the role does not use that intelligence. An observer who had seen the profile counts half.
+- **Rehearsal outcomes:** 1 counts as observer score 3, 0.5 as observer score 2, and 0 changes nothing.
+- **Bands:** fewer than 5 clear answers (strength above 0) in 365 days is `UNDER_RESEARCH`. Otherwise 70 and up is `GREEN`, 50 `YELLOW`, 30 `LIGHT_RED`, and lower `RED`. `reCheckDue` is set after 182 days without evidence; scores do not fall with time.
+- **Import of old totals:** one event with `target = 100 * points / max` and `alpha = 1 - (1 - stepRate)^n`, where `n` is the number of questions per intelligence.
+
 ## 7. Switching `scoring.model` to `EVIDENCE_STEP`
 
 By default, `scoring.model` is `LEGACY_SUM` so all legacy endpoints behave unchanged. To enable `EVIDENCE_STEP`:
@@ -222,24 +234,19 @@ pnpm seed:access
 
 ## 9. Open Points and Decisions
 
-### From Build Spec Section 7
-
-1. **Physical and vision assessment keys and scale (Decided):** Keep the existing attributes (`vision`, `hearing`, `speech`, `intellectual`, `movement`, `smell`, `touch`) on a `0-100` scale as built. The spec alias `mobility` maps to `movement`.
-2. **Hearing and colour vision supports (Done, Phase F2):** Both are workplace supports and checks, never hard blocks. Hearing `< 30` adds a required support line (`visual or vibrating alarm needed`) with safety-alarm reason text on every role, and produces no line when hearing is missing or `UNDER_RESEARCH`. Roles listed under `colourVisionCheckRoles` in `src/data/seed/physical_minimums_draft.json` (`R09`, `I02`, `I06`) add a non-blocking check line (`colour vision check needed`) regardless of whether vision data exists, without changing the intelligence match.
+1. **Physical and vision assessment keys and scale (Decided):** Keep the existing attributes (`vision`, `hearing`, `speech`, `intellectual`, `movement`, `smell`, `touch`) on a `0-100` scale as built. The word `mobility` in URF's material maps to `movement`.
+2. **Hearing and colour vision supports (Done):** Both are workplace supports and checks, never hard blocks. Hearing `< 30` adds a required support line (`visual or vibrating alarm needed`) with safety-alarm reason text on every role, and produces no line when hearing is missing or `UNDER_RESEARCH`. Roles listed under `colourVisionCheckRoles` in `src/data/seed/physical_minimums_draft.json` (`R09`, `I02`, `I06`) add a non-blocking check line (`colour vision check needed`) regardless of whether vision data exists, without changing the intelligence match.
 3. **School Administrator role (Decided):** Dropped for the first release. A school administrator is a `TEACHER` with `TEACHER_STUDENT` links.
 4. **Student self-view (Decided):** `STUDENT` keeps `plan.read = NONE` until a child-friendly, no-numbers design exists. Students can read their own Lens bands (`lens.read = SELF`).
-5. **Respondent weights (Decided via EGM brainstorm, Phase F1):**
+5. **Respondent weights (Decided):**
    - **Options considered:** (A) Equal defaults `{ TEACHER: 1, PARENT: 1, FACILITATOR: 1, STUDENT: 1 }` with admin calibration in `[0.1, 2.0]`; (B) Lower `STUDENT` default (0.5 or 0.7) while keeping adult roles at 1.0; (C) Unequal defaults across `TEACHER`, `PARENT`, and `FACILITATOR`; (D) Context-dependent adaptive weights.
    - **Decision:** Keep equal defaults `{ TEACHER: 1, PARENT: 1, FACILITATOR: 1, STUDENT: 1 }` in `scoring.respondentWeight`, editable by `URF_ADMIN` via `PATCH /api/v1/settings/scoring.respondentWeight` with each role validated in `[0.1, 2.0]` (all four roles required, `stepRate * max(weight) <= 1`), seeded idempotently by migration `1768500609000`.
-   - **Reasons:** Spec 1.9 golden tests mathematically require `TEACHER = 1`, `PARENT = 1`, and `FACILITATOR = 1` (including mixed teacher+parent batches). Lowering `STUDENT` without GiveGoa empirical data introduces a strength-suppression trap around the neutral score of `50` (8 full-agree items at `0.5` reach only `66.8`, never `GREEN`, while 5 partial-disagree items drop to `41.3` `LIGHT_RED`) and discounts neurodivergent students who mask at school. Enforcing a `0.1` floor prevents any role from being muted to `0`, and `clearCount12m < 5` (`UNDER_RESEARCH`) remains untouched. Full event history lets URF calibrate weights after pilot data arrives and recompute cleanly.
+   - **Reasons:** The reference values in the tests require `TEACHER = 1`, `PARENT = 1`, and `FACILITATOR = 1` (including mixed teacher+parent batches). Lowering `STUDENT` without pilot data introduces a strength-suppression trap around the neutral score of `50` (8 full-agree items at `0.5` reach only `66.8`, never `GREEN`, while 5 partial-disagree items drop to `41.3` `LIGHT_RED`) and discounts neurodivergent students who mask at school. Enforcing a `0.1` floor prevents any role from being muted to `0`, and `clearCount12m < 5` (`UNDER_RESEARCH`) remains untouched. Full event history lets URF calibrate weights after pilot data arrives and recompute cleanly.
 6. **Seven or eight shades (Decided):** Seven shades is final, matching the seed files.
-7. **Team 17 Ability Atlas (Note):** Lens D2 does not wait; intelligence and physical tables expose integration hooks.
-
-### Found During Implementation
-
-8. **Legacy `POST /persons/add-child` route (Removed, Glenn's choice, 17 Dec):** Admins create people with `POST /persons` and link them with `/access/links`. The `Add child` form in `aadhya-web` still calls the removed route.
+7. **Ability data from other sources (Note):** Not connected yet; the `intelligence` and `physical` tables are the place to connect it.
+8. **Legacy `POST /persons/add-child` route (Removed):** Admins create people with `POST /persons` and link them with `/access/links`.
 9. **Password hash exposure (Fixed):** `Person.password` now uses `@Column({ select: false })` so hashed passwords are excluded from queries by default, and `AuthService.login` opts in explicitly via `.addSelect('person.password')`.
 10. **Project O stub guard (Decided):** `ALLOW_STUBS_FOR_REAL_DATA` stays `false` until real Project O identity and consent services are live.
 11. **TwinWorks physical minimums (Editable):** `URF_ADMIN` edits `twinworks.physicalMinimums`; re-seeding roles does not overwrite it. `src/data/seed/physical_minimums_draft.json` values remain marked `draft: true` on rehearsal responses pending URF approval.
-12. **Rehearsals with too few answers (Decided, 30 Dec):** The match formula has no "not known yet" for an intelligence, so a rehearsal under `EVIDENCE_STEP` is refused until all eight have a band.
+12. **Rehearsals with too few answers (Decided):** The match formula has no "not known yet" for an intelligence, so a rehearsal under `EVIDENCE_STEP` is refused until all eight have a band.
 13. **Trajectory threshold re-check (Note):** Re-check `heldWithin = 0.4` and the 8-point flag threshold with simulated terms after `scoring.model` switches to `EVIDENCE_STEP`.

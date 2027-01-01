@@ -1,4 +1,4 @@
-// C3: Golden tests for Spec Section 1.9 (Trajectory_Seed observations 1-21).
+// Golden tests for Trajectory_Seed observations 1-21.
 // Starting from the seed `base` profiles and applying observations 1-21 in order,
 // each observation as its own visit using the pure evidence-step scoring engine.
 
@@ -122,7 +122,7 @@ function replaySeedObservations(): {
   return { profiles, transitions, eventsByStudentKey };
 }
 
-describe('Trajectory_Seed observations 1-21 evidence-step goldens (Spec 1.9)', () => {
+describe('Trajectory_Seed observations 1-21 evidence-step goldens', () => {
   const { profiles, transitions, eventsByStudentKey } = replaySeedObservations();
 
   it('loads exactly observations 1 through 21 from Trajectory_Seed.json', () => {

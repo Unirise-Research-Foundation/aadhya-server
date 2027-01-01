@@ -74,7 +74,7 @@ export function isSettingsKey(key: string): key is SettingsKey {
 }
 
 /**
- * Validates a setting value against Section 2 ranges.
+ * Validates a setting value against its allowed range.
  * Returns null if valid, or a descriptive error message if invalid.
  */
 export function validateSettingValue(key: string, value: unknown): string | null {

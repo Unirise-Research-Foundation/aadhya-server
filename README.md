@@ -25,7 +25,7 @@ The server exposes the REST APIs used by the Aadhya Web application.
 -   [Docker Development](#docker-development)
 -   [Daily Startup](#daily-startup)
 -   [Available Scripts](#available-scripts)
--   [Lens D2 / Scoring](#lens-d2--scoring)
+-   [Lens / Scoring](#lens--scoring)
 -   [Testing and Code Quality](#testing-and-code-quality)
 -   [Troubleshooting](#troubleshooting)
 -   [Project Structure](#project-structure)
@@ -629,9 +629,9 @@ to see the complete script list directly from the installed project.
 
 ------------------------------------------------------------------------
 
-# Lens D2 / Scoring
+# Lens / Scoring
 
-This server includes the Lens D2 evidence-step scoring engine, Trajectory
+This server includes the Lens evidence-step scoring engine, Trajectory
 sessions, TwinWorks placement rehearsal, Project O stubs, score overrides,
 living plan views, and data-driven role permissions.
 

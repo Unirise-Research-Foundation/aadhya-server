@@ -1,5 +1,5 @@
 {
-  "status": "DRAFT 17 Dec 2026 - team proposal, not approved by Glenn/URF. See docs/scoring/BUILD_SPEC_scoring_roles_access.md section 3.",
+  "status": "DRAFT - proposed values, waiting for URF's approval.",
   "physicalAttributes": ["vision", "movement", "hearing"],
   "attributeAlias": { "mobility": "movement" },
   "keyNote": "aadhya Physical assessment seed (1768500400000) uses attribute keys vision, hearing, speech, intellectual, movement, smell, touch on 0-100. The spec word mobility = movement here.",

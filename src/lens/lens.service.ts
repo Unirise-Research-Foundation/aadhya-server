@@ -188,7 +188,7 @@ export class LensService {
     const totalActiveStatements = activeActivities.length;
     const isComplete = totalActiveStatements > 0 && answeredCount >= totalActiveStatements;
 
-    // Spec 1.5 & B3: In LEGACY_SUM mode, enforce all-64 completion when lens.requireAll64 is true
+    // In LEGACY_SUM mode, enforce all-64 completion when lens.requireAll64 is true
     if (scoringSettings.model === 'LEGACY_SUM' && requireAll64 && !isComplete) {
       throw new UnprocessableEntityException({
         message: `All ${totalActiveStatements} active Lens statements must be answered before generating a report`,
@@ -204,7 +204,7 @@ export class LensService {
     const domains = entries.map((entry): LensDomainReportEntry => {
       const { key, legacyKey, domainCode } = entry;
       if (scoringSettings.model === 'EVIDENCE_STEP') {
-        // Spec 1.4 & 1.5: Under Research never shows a number to non-admins
+        // Under Research never shows a number to non-admins
         const hideScore = !showNumbers || (entry.band === 'UNDER_RESEARCH' && !isUrfAdmin);
         return {
           key,
@@ -292,7 +292,7 @@ export class LensService {
   }
 
   /**
-   * E3: Read Lens results per intelligence. URF_ADMIN and TEACHER get the number and the separate
+   * Read Lens results per intelligence. URF_ADMIN and TEACHER get the number and the separate
    * views; everyone else gets band and guidance only. Under Research shows no number to a teacher
    * under EVIDENCE_STEP. LEGACY_SUM has no real bands, so its number always stays visible to them.
    */

@@ -231,7 +231,7 @@ function buildContext(
   } as unknown as ExecutionContext;
 }
 
-describe('Access control: Spec 4.2 permission matrix (table-driven, all 66 cells)', () => {
+describe('Access control: permission matrix (table-driven, all 66 cells)', () => {
   const expectedMatrix: Record<UserRole, Record<PermissionAction, PermissionScope>> = {
     URF_ADMIN: {
       'lens.submit': 'ALL',

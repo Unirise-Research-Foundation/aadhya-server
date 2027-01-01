@@ -8,7 +8,7 @@ export class CreateAccessControlTablesAndMigrateRoles1768500607000 implements Mi
   name = 'CreateAccessControlTablesAndMigrateRoles1768500607000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
-    // 1. Safely migrate legacy person.role values into spec 4.1 canonical roles
+    // 1. Safely migrate legacy person.role values into canonical roles
     await queryRunner.query(
       `UPDATE "person" SET "role" = 'STUDENT' WHERE LOWER("role") IN ('user', 'student')`,
     );
@@ -24,7 +24,7 @@ export class CreateAccessControlTablesAndMigrateRoles1768500607000 implements Mi
     );
     await queryRunner.query(`ALTER TABLE "person" ALTER COLUMN "role" SET DEFAULT 'STUDENT'`);
 
-    // 2. Create role_permissions table (spec 4.2 matrix)
+    // 2. Create role_permissions table
     await queryRunner.query(`
       CREATE TABLE IF NOT EXISTS "role_permissions" (
         "id" uuid NOT NULL DEFAULT uuid_generate_v4(),
@@ -38,7 +38,7 @@ export class CreateAccessControlTablesAndMigrateRoles1768500607000 implements Mi
       )
     `);
 
-    // 3. Create link_type_permissions table (spec 4.5 data-driven link permissions)
+    // 3. Create link_type_permissions table (data-driven link permissions)
     await queryRunner.query(`
       CREATE TABLE IF NOT EXISTS "link_type_permissions" (
         "id" uuid NOT NULL DEFAULT uuid_generate_v4(),

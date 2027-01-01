@@ -125,7 +125,7 @@ export class TwinWorksService {
     const isEmployer = normalizeUserRole(options?.viewerRole) === 'EMPLOYER';
     const consentScope: ConsentScope = isEmployer ? 'SHOWING_TO_EMPLOYERS' : 'MATCHING';
 
-    // Spec 4.4 / E3: enforce Project O identity/consent check (EMPLOYER requires SHOWING_TO_EMPLOYERS)
+    // Enforce Project O identity/consent check (EMPLOYER requires SHOWING_TO_EMPLOYERS)
     const guardResult = await this.projectOGuard.checkAndGuard(person, consentScope);
 
     const role = await this.roleRepository.findOne({ where: { id: dto.roleId } });

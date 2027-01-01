@@ -395,7 +395,7 @@ function createHarness(initialModel: ScoringModel = 'EVIDENCE_STEP') {
   };
 }
 
-describe('ResponsesService (B3 & B4)', () => {
+describe('ResponsesService', () => {
   it('keeps LEGACY_SUM path completely unchanged (base 50 + scoreAdjustment, delta on re-answer)', async () => {
     const { service, db, lockCalls, seedLensAssessmentWithMusicalItems } =
       createHarness('LEGACY_SUM');

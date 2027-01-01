@@ -29,7 +29,7 @@ function makeCtx(
   } as unknown as ExecutionContext;
 }
 
-describe('Security review gap closures (E1)', () => {
+describe('Security review gap closures', () => {
   describe('Gap 1: GET /lens/:personId/report IDOR prevention', () => {
     it('allows URF_ADMIN, linked TEACHER, linked FACILITATOR, linked PARENT and the student, and denies everyone else with 403', async () => {
       const { guard } = createAccessHarness();

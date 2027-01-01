@@ -119,7 +119,7 @@ function toValidDate(value: Date | string, name: string): Date {
 }
 
 /**
- * Spec 1.3: Map a Lens answer code (1-5 or null) to an evidence event.
+ * Map a Lens answer code (1-5 or null) to an evidence event.
  * 1: Completely agree -> (100, 1.0)
  * 2: Somewhat agree -> (100, lensPartialStrength)
  * 3: Unsure -> (null, 0) stored, no change
@@ -159,7 +159,7 @@ export function lensAnswerToEvent(
 }
 
 /**
- * Spec 1.3: Map a Trajectory observer score (0-3 or null) to an evidence event.
+ * Map a Trajectory observer score (0-3 or null) to an evidence event.
  * 3: Absorbed or leading -> (100, 1.0)
  * 2: Engaged -> (100, partialStrength)
  * 1: A glimpse -> (null, 0) stored, no change
@@ -235,7 +235,7 @@ export function observationToEvent(
 }
 
 /**
- * Spec 1.3: TwinWorks rehearsal outcome mapping.
+ * TwinWorks rehearsal outcome mapping.
  * outcome 1 -> observer score 3
  * outcome 0.5 -> observer score 2
  * outcome 0 or null/undefined -> null (nothing sent)
@@ -275,7 +275,7 @@ export function rehearsalOutcomeToEvent(
 }
 
 /**
- * Spec 1.8: Legacy import from old Lens totals without item answers.
+ * Legacy import from old Lens totals without item answers.
  * One batch event: target = round(100 * points / max), alpha = 1 - (1 - stepRate)^n, imported = true.
  */
 export function legacyImportEvent(
@@ -362,7 +362,7 @@ function validateEventForApply(
 }
 
 /**
- * Spec 1.1: Single step update.
+ * Single step update.
  * share = RATE * strength (or event.alpha for legacy import)
  * score = clamp(score + share * (target - score), FLOOR, CAP)
  */
@@ -389,7 +389,7 @@ export function applyStep(
 }
 
 /**
- * Spec 1.2: Order-independent batch update for one visit/sitting.
+ * Order-independent batch update for one visit/sitting.
  * Ignores null/undefined and strength === 0 events; clamps output to [FLOOR, CAP].
  */
 export function applyBatch(
@@ -428,7 +428,7 @@ export function applyBatch(
 }
 
 /**
- * Spec 1.4: Display band based on score and clearCount12m.
+ * Display band based on score and clearCount12m.
  * Never labels a child when evidence is short (returns UNDER_RESEARCH).
  */
 export function getBand(
@@ -459,7 +459,7 @@ export function getBand(
 }
 
 /**
- * Spec 1.4: reCheckDue = (now - lastEvidenceAt) > recheckAfterDays (default 182 days).
+ * reCheckDue = (now - lastEvidenceAt) > recheckAfterDays (default 182 days).
  */
 export function isReCheckDue(
   lastEvidenceAt: Date | string | null | undefined,
@@ -518,7 +518,7 @@ interface OrderedStep {
 }
 
 /**
- * Spec 1.6 & 1.7: Recompute score from full event history.
+ * Recompute score from full event history.
  * - Evidence events are grouped by visitId and applied via applyBatch in (visitDate, visitId) order.
  * - OVERRIDE events reset the score to setValue (clamped to [floor, cap]) at their (visitDate, visitId) position.
  * - Answers given after an OVERRIDE in the same visit are a batch of their own that starts from setValue.

@@ -170,7 +170,7 @@ function createServiceHarness() {
   };
 }
 
-describe('TwinWorksService, DTO, and Controller (D1, D2, D3)', () => {
+describe('TwinWorksService, DTO, and Controller', () => {
   beforeEach(() => {
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     delete process.env.ALLOW_STUBS_FOR_REAL_DATA;

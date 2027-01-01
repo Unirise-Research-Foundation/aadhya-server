@@ -52,7 +52,7 @@ const LEGACY_ROLE_MAP: Readonly<Record<string, UserRole>> = Object.freeze({
 });
 
 /**
- * Normalize legacy or mixed-case person.role strings into canonical spec 4.1 UserRole values.
+ * Normalize legacy or mixed-case person.role strings into canonical UserRole values.
  * Returns null for unrecognized roles (enforcing default deny).
  */
 export function normalizeUserRole(role: string | null | undefined): UserRole | null {
@@ -76,7 +76,7 @@ export interface RolePermissionSeedRow {
 }
 
 /**
- * Spec 4.2 permission matrix (6 roles x 11 actions = 66 rows).
+ * Permission matrix (6 roles x 11 actions = 66 rows).
  */
 export const DEFAULT_ROLE_PERMISSIONS: ReadonlyArray<RolePermissionSeedRow> = Object.freeze([
   // URF_ADMIN
@@ -165,7 +165,7 @@ export interface LinkTypePermissionSeedRow {
 }
 
 /**
- * Spec 4.5 link-type -> permission mapping (stored in link_type_permissions table).
+ * Link-type -> permission mapping (stored in link_type_permissions table).
  * Only TEACHER_STUDENT and PARENT_CHILD are active in the first release.
  * STUDENT_STUDENT grants nothing.
  */

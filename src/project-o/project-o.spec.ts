@@ -16,7 +16,7 @@ const twinWorksSeed = JSON.parse(
   readFileSync(join(process.cwd(), 'src/data/seed/TwinWorks_Seed.json'), 'utf8'),
 );
 
-describe('Project O stubs and guard (D3 / spec 4.4)', () => {
+describe('Project O stubs and guard', () => {
   afterEach(() => {
     jest.restoreAllMocks();
     delete process.env.ALLOW_STUBS_FOR_REAL_DATA;

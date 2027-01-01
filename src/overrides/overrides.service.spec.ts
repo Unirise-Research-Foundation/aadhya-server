@@ -245,7 +245,7 @@ function createOverridesHarness(model: 'LEGACY_SUM' | 'EVIDENCE_STEP' = 'EVIDENC
   return { db, service, twinWorksService, lockCalls };
 }
 
-describe('OverridesService workflow (E2: raise, lower, dual-admin confirm, double-apply, employer visibility)', () => {
+describe('OverridesService workflow (raise, lower, dual-admin confirm, double-apply, employer visibility)', () => {
   beforeEach(() => {
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
   });

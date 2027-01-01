@@ -84,7 +84,7 @@ describe('SettingsService', () => {
   });
 
   describe('typed defaults and fallback', () => {
-    it('falls back to section-2 defaults when DB has no rows', async () => {
+    it('falls back to the defaults when DB has no rows', async () => {
       expect(await service.get('scoring.model')).toBe('LEGACY_SUM');
       expect(await service.get('lens.requireAll64')).toBe(true);
       expect(await service.get('scoring.stepRate')).toBe(0.1);
@@ -376,7 +376,7 @@ describe('SettingsService', () => {
   });
 
   describe('idempotent seeding', () => {
-    it('seeds all section-2 defaults with ON CONFLICT DO NOTHING without overwriting existing values', async () => {
+    it('seeds all defaults with ON CONFLICT DO NOTHING without overwriting existing values', async () => {
       await service.set('scoring.model', 'EVIDENCE_STEP');
       await service.seedDefaults();
 

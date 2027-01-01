@@ -29,9 +29,9 @@ const round1 = (value: number): number => Math.round(value * 10) / 10;
 const codesToEvents = (codes: number[]): ScoringEvent[] =>
   codes.map((code) => lensAnswerToEvent(code)).filter((ev): ev is ScoringEvent => ev !== null);
 
-describe('Scoring Engine (Spec Section 1)', () => {
+describe('Scoring Engine', () => {
   describe('defaults and canonical intelligence key mappings', () => {
-    it('matches section 2 default settings', () => {
+    it('matches the default settings', () => {
       expect(DEFAULT_SCORING_SETTINGS).toEqual({
         model: 'LEGACY_SUM',
         stepRate: 0.1,
@@ -97,7 +97,7 @@ describe('Scoring Engine (Spec Section 1)', () => {
     });
   });
 
-  describe('Spec 1.1 single step check values', () => {
+  describe('single step check values', () => {
     const agree = lensAnswerToEvent(1)!;
     const disagree = lensAnswerToEvent(5)!;
 
@@ -156,7 +156,7 @@ describe('Scoring Engine (Spec Section 1)', () => {
     });
   });
 
-  describe('Spec 1.3 event mappers', () => {
+  describe('event mappers', () => {
     it('maps Lens codes 1..5 and null', () => {
       expect(lensAnswerToEvent(1)).toEqual({ target: 100, strength: 1 });
       expect(lensAnswerToEvent(2)).toEqual({ target: 100, strength: 0.75 });
@@ -235,7 +235,7 @@ describe('Scoring Engine (Spec Section 1)', () => {
       expect(observationToEvent(null, 0.8, true)).toBeNull();
     });
 
-    it('maps TwinWorks rehearsal outcomes per spec 1.3', () => {
+    it('maps TwinWorks rehearsal outcomes', () => {
       expect(rehearsalOutcomeToObservation(1)).toBe(3);
       expect(rehearsalOutcomeToObservation(0.5)).toBe(2);
       expect(rehearsalOutcomeToObservation(0)).toBeNull();
@@ -254,7 +254,7 @@ describe('Scoring Engine (Spec Section 1)', () => {
     });
   });
 
-  describe('Spec 1.9 Lens golden values (within 0.1)', () => {
+  describe('Lens golden values (within 0.1)', () => {
     const now = new Date('2026-12-17T12:00:00Z');
 
     it('8 x Unsure from 50 -> 50, clearCount 0, UNDER_RESEARCH', () => {
@@ -471,7 +471,7 @@ describe('Scoring Engine (Spec Section 1)', () => {
     });
   });
 
-  describe('Spec 1.6 & 1.7 recompute with visit ordering and OVERRIDE resets', () => {
+  describe('recompute with visit ordering and OVERRIDE resets', () => {
     it('sorts shuffled visits by (visitDate, visitId) and resets score on OVERRIDE', () => {
       const now = new Date('2026-12-17T00:00:00Z');
       const v1Events: RecomputeEvent[] = codesToEvents([1, 1, 1, 1, 1, 1, 1, 1]).map((ev) => ({
@@ -536,7 +536,7 @@ describe('Scoring Engine (Spec Section 1)', () => {
     });
   });
 
-  describe('Spec 1.8 legacy import', () => {
+  describe('legacy import', () => {
     it('builds legacy import event for Lens 8-item form (max 40) and pictorial 4-item form (max 20)', () => {
       const lensImport = legacyImportEvent(34, 40, 8);
       expect(lensImport.target).toBe(85);
@@ -581,7 +581,7 @@ describe('Scoring Engine (Spec Section 1)', () => {
     });
   });
 
-  describe('Phase F1 respondent weights', () => {
+  describe('respondent weights', () => {
     it('matches exact hand-computed score for a mixed-respondent batch with unequal weights and preserves UNDER_RESEARCH', () => {
       const weights = {
         TEACHER: 1.5,

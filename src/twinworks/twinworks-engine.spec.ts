@@ -72,7 +72,7 @@ const studentsByCode: Record<string, any> = Object.fromEntries(
   rawTwinWorksSeed.students.map((st: any) => [st.code, st]),
 );
 
-describe('TwinWorks pure engine (D1 & D2)', () => {
+describe('TwinWorks pure engine', () => {
   describe('Reference parity against TwinWorks_Reference_Model.js', () => {
     it('matches URF reference formula across all 12 students x 33 roles x support sets', () => {
       const supportSets = [
@@ -104,7 +104,7 @@ describe('TwinWorks pure engine (D1 & D2)', () => {
     });
   });
 
-  describe('Golden unit tests (spec 3.5 / D2)', () => {
+  describe('Golden unit tests', () => {
     it('P-02 with physical {vision: 25, movement: 70} as R01 with tactile+audio -> vision gap 35, closed 35, left 0, OK, match 88, matchNoSupports 76', () => {
       const p02 = studentsByCode['P-02'];
       const r01 = rolesById['R01'];
@@ -392,7 +392,7 @@ describe('TwinWorks pure engine (D1 & D2)', () => {
   });
 
   describe('Confirmed vs unconfirmed overrides and robustness', () => {
-    it('applies intelligence overrides only once confirmed (spec 3.1 / 4.3)', () => {
+    it('applies intelligence overrides only once confirmed', () => {
       const baseData = {
         SPATIAL: 25,
         BODILY_KINESTHETIC: 60,

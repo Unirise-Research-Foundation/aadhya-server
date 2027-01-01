@@ -62,7 +62,7 @@ export interface ScoringEvent {
   target: number | null;
   strength: number;
   /**
-   * Optional direct step share (used by legacy import events per spec 1.8:
+   * Optional direct step share (used by legacy import events:
    * alpha = 1 - (1 - stepRate)^n). When omitted, applyBatch uses stepRate * strength.
    */
   alpha?: number;

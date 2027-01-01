@@ -1,4 +1,4 @@
-// Trajectory Stage 1 · shared types (D2: sections 1 to 10).
+// Trajectory Stage 1 · shared types (sections 1 to 10).
 // Pure data types. No screen code and no file reading here (hook 1).
 
 /** The eight intelligences, in URF's fixed order. */
@@ -150,7 +150,7 @@ export interface Calibration {
 
 export type NepStage = 'Foundational' | 'Preparatory' | 'Middle' | 'Secondary' | 'Post-Secondary';
 
-/** A Lens result as Lens D2/D3 exports it (agreed profile schema). */
+/** A Lens result as the Lens exports it (agreed profile schema). */
 export interface LensResult {
   code?: string;
   date: string;

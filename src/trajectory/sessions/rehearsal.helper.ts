@@ -1,4 +1,4 @@
-// Pure helper for TwinWorks rehearsal outcome mapping (Spec 1.3 & Section 2).
+// Pure helper for TwinWorks rehearsal outcome mapping.
 // Zero Nest or TypeORM imports.
 
 import {
@@ -13,7 +13,7 @@ import {
   type ScoringEvent,
 } from '../../scoring';
 
-/** Spec Section 2: keep existing TwinWorks performanceDemandMin unchanged (50). */
+/** Keep existing TwinWorks performanceDemandMin unchanged (50). */
 export const DEFAULT_PERFORMANCE_DEMAND_MIN = 50;
 
 export interface RehearsalEventEntry {
@@ -84,7 +84,7 @@ export function mapRehearsalToObservationScores(
 
 /**
  * Maps a TwinWorks rehearsal outcome and role demand map directly to evidence-step scoring events.
- * Uses roleWeight = null per Spec 1.3 (a 0 score never occurs for rehearsals).
+ * Uses roleWeight = null (a 0 score never occurs for rehearsals).
  */
 export function mapRehearsalToEvents(
   outcome: number | null | undefined,
