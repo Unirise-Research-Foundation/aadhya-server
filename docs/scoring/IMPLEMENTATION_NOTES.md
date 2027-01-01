@@ -42,7 +42,7 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 - `activities` (`1768500603000`): `itemKey` (varchar 128), `version` (integer, default 1), `isActive` (boolean, default true), `intelligence` (varchar 32), `assessmentKind` (varchar 32), `roleWeights` (jsonb), `contentHash` (varchar 64).
 - `responses` (`1768500603000`, `1768500606000`): `activityId` made nullable for override/session/import rows; added `visitId` (FK -> `visits`), `respondentRole` (varchar 32), `target` (smallint), `strength` (numeric 4,3), `source` (varchar 32), `profileHidden` (boolean), `observerId` (uuid), `imported` (boolean), `idStub` (boolean), `consentStub` (boolean), `setValue` (numeric 6,2), `kind` (varchar 16: `ANSWER | OVERRIDE`), `answerCode` (smallint), `activityVersion` (integer). Undoing `1768500603000` keeps rows without an activity, and then leaves `activityId` nullable.
 - `intelligence` (`1768500603000`): `meta` (jsonb storing `clearCount12m`, `lastEvidenceAt`, `band`, `reCheckDue` per intelligence).
-- `physical` (`1768500603000`): `meta` (jsonb).
+- `physical` (`1768500603000`): `meta` (jsonb). `data` holds the scores of `LEGACY_SUM` only; the `EVIDENCE_STEP` score is `meta.<attribute>.score`.
 - `person` (`1768500604000`, `1768500606000`, `1768500607000`): `gender` (varchar 32), `shade` (varchar 64), `metadata` (jsonb). Legacy `role` values are migrated (`user` -> `STUDENT`, `educator`/`facilitator` -> `TEACHER`, `admin` -> `URF_ADMIN`), and default is set to `STUDENT`.
 - `relationships` (`1768500607000`): Reused for `TEACHER_STUDENT` and `PARENT_CHILD` links; added composite index `IDX_relationships_person_related_type`.
 
@@ -53,7 +53,7 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 - `GET /lens/questions`: Returns active Lens statements for the current `activeVersion`. Authenticated users.
 - `GET /lens/:personId/report`: Returns full Lens report. Requires `lens.read` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `PARENT` own child, `STUDENT` self). `PARENT` and `STUDENT` get no numbers or answer counts. Enforces all-64 completion (`422`) when `scoring.model = LEGACY_SUM` and `lens.requireAll64 = true`. Only answers of the scoring method that is on count as answered; no answers are deleted. Under `LEGACY_SUM`, scores and bands left by the new scoring are not shown.
 - `GET /lens/:personId/results`: Returns per-intelligence `{ band, bandLabel, guidance, top3, reCheckDue }`. Requires `lens.read`. `URF_ADMIN`, `TEACHER` and `FACILITATOR` also get `score`, `views` and `viewsDiffer` (see section 6a). `PARENT` and `STUDENT` get the band only. Under `EVIDENCE_STEP`, `UNDER_RESEARCH` rows never expose a number to non-admins.
-- `GET /lens/:personId/physical`: Returns `{ attribute, band, bandLabel, guidance, reCheckDue }` for `vision`, `hearing` and `movement`, with the Lens band limits (`scoring.bands`). Requires `lens.read`, so `EMPLOYER` gets `403`. `URF_ADMIN` gets all seven attributes. `URF_ADMIN`, `TEACHER` and `FACILITATOR` also get `score`; for `PARENT` and `STUDENT` the key is left out. Under `LEGACY_SUM` every band is `UNDER_RESEARCH`, because the old sums do not count clear answers. Under `EVIDENCE_STEP` the clear answers are counted from the stored answers at each request, so a band ends when its answers are older than 12 months. An attribute with only an old sum shows the start score. Both methods share one stored number, so after new physical answers a return to `LEGACY_SUM` shows the new number.
+- `GET /lens/:personId/physical`: Returns `{ attribute, band, bandLabel, guidance, reCheckDue }` for `vision`, `hearing` and `movement`, with the Lens band limits (`scoring.bands`). Requires `lens.read`, so `EMPLOYER` gets `403`. `URF_ADMIN` gets all seven attributes. `URF_ADMIN`, `TEACHER` and `FACILITATOR` also get `score`; for `PARENT` and `STUDENT` the key is left out. Under `LEGACY_SUM` every band is `UNDER_RESEARCH`, because the old sums do not count clear answers. Under `EVIDENCE_STEP` the clear answers are counted from the stored answers at each request, so a band ends when its answers are older than 12 months. An attribute with only an old sum shows the start score. Each method keeps its own stored number, so a return to `LEGACY_SUM` shows the old sum again (section 7a).
 
 ### Living Plan
 
@@ -82,7 +82,7 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 ### TwinWorks
 
 - `GET /twinworks/roles`, `GET /twinworks/supports`: Lists seeded roles and supports. Role minimums come from the setting `twinworks.physicalMinimums`, not from the seeded `roles.physicalMinimums` column. Authenticated users.
-- `POST /twinworks/rehearse` and `GET /twinworks/:personId/rehearsal`: Runs placement rehearsal and physical minimums check. Requires `rehearsal.read` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `EMPLOYER` only when `ConsentService.check(..., SHOWING_TO_EMPLOYERS)` allows). Uses confirmed score values only. Under `EVIDENCE_STEP` a physical score with too few clear answers for a band counts as missing (`UNDER_RESEARCH`). The rehearsal is refused with `422` when any of the eight intelligences is `UNDER_RESEARCH` in the Lens results, also when a score was set by hand. The message is the same for everyone and does not say which one. `EMPLOYER` gets the overall match, but no intelligence lines and no physical values, gaps, supports or hearing reasons. `legalConditions` lists the legal conditions of the role (R10, R17) as workplace actions, with the text from `TwinWorks_Seed.json`; they never change the match. When one physical gap is left and another score is missing, `physicalReading` is `WORKPLACE_CHANGE_NEEDED`, like `readingText`.
+- `POST /twinworks/rehearse` and `GET /twinworks/:personId/rehearsal`: Runs placement rehearsal and physical minimums check. Requires `rehearsal.read` (`URF_ADMIN` all, `TEACHER` and `FACILITATOR` own students, `EMPLOYER` only when `ConsentService.check(..., SHOWING_TO_EMPLOYERS)` allows). Uses confirmed score values of the scoring method that is on only. Under `EVIDENCE_STEP` a physical score with too few clear answers for a band counts as missing (`UNDER_RESEARCH`). The rehearsal is refused with `422` when any of the eight intelligences is `UNDER_RESEARCH` in the Lens results, also when a score was set by hand. The message is the same for everyone and does not say which one. `EMPLOYER` gets the overall match, but no intelligence lines and no physical values, gaps, supports or hearing reasons. `legalConditions` lists the legal conditions of the role (R10, R17) as workplace actions, with the text from `TwinWorks_Seed.json`; they never change the match. When one physical gap is left and another score is missing, `physicalReading` is `WORKPLACE_CHANGE_NEEDED`, like `readingText`.
 
 ### Overrides
 
@@ -103,8 +103,8 @@ All schema changes live in TypeORM migrations under `src/migrations/` starting a
 - `PUT /persons/:personId/role`: Body `{ role }`, one of the six roles. `URF_ADMIN` only, whatever `role_permissions` says. Admins cannot change their own role. Use it to set accounts back to `FACILITATOR` after `1768500607000` turned them into `TEACHER`; that migration keeps no record of the old role.
 - `GET /v1/lens/instruments/:code` and `/v1/lens/assessments/*`: the ZERO_FLOOR_V1 questionnaire from the D1 branch. Starting one needs `lens.submit` for the student; afterwards only the person who started it or a `URF_ADMIN` can open it. Parents and students get bands only. Answers stay in `lens_assessments` and do not feed the shared scores. The web app no longer starts these records; it only reads the translated statements.
 - `GET /persons/:personId`: Requires `plan.read` or self.
-- `GET /activities/intelligences/:personId`: Requires `score.history.read` or self. Under `EVIDENCE_STEP` it returns `403` to non-admins, also for their own record.
-- `GET /activities/physical`, `GET /activities/physical/:personId`: `URF_ADMIN` only, under both models. Everyone else uses `GET /lens/:personId/physical`.
+- `GET /activities/intelligences/:personId`: Requires `score.history.read` or self. Returns the eight scores of the scoring method that is on, never those of both. Under `EVIDENCE_STEP` it returns `403` to non-admins, also for their own record.
+- `GET /activities/physical`, `GET /activities/physical/:personId`: `URF_ADMIN` only, under both models. Returns the scores of the scoring method that is on. Everyone else uses `GET /lens/:personId/physical`.
 - `POST/PATCH/DELETE /activities/entity` and `POST/PATCH/DELETE /assessments`: `URF_ADMIN` only (`settings.edit`).
 
 ## 4. Settings Keys
@@ -198,7 +198,16 @@ curl -X POST http://localhost:3001/api/v1/scoring/recompute-all \
   -H "Authorization: Bearer <URF_ADMIN_JWT>"
 ```
 
-Do not skip step 3: until it runs, profiles still hold the old sums. Answers given under the old method stay stored but have no evidence strength, so the recompute leaves them out. Lens page answers sent with `scoringModel: 'EVIDENCE_STEP'` before the switch are counted.
+Do not skip step 3: until it runs, profiles have no scores from the new method. Answers given under the old method stay stored but have no evidence strength, so the recompute leaves them out. Lens page answers sent with `scoringModel: 'EVIDENCE_STEP'` before the switch are counted.
+
+### 7a. Switching back to `LEGACY_SUM`
+
+Set `scoring.model` to `LEGACY_SUM` with the same `PATCH`. Nothing has to be recomputed: each method keeps its own scores, and every page and role reads only those of the method that is on.
+
+- Intelligences: lowercase names are `LEGACY_SUM`, uppercase names `EVIDENCE_STEP`. Physical: `data` is `LEGACY_SUM`, `meta.<attribute>.score` is `EVIDENCE_STEP`.
+- A score changed by hand while `EVIDENCE_STEP` is on belongs to that method. It is not shown under `LEGACY_SUM` and is back when `EVIDENCE_STEP` is on again. Physical scores cannot be changed by hand.
+- `GET /responses/my-responses` also follows the method that is on, for `URF_ADMIN` too. The full history of both methods stays on `GET /responses/person/:personId` for `URF_ADMIN`.
+- Before this fix, a recompute wrote the new physical score over the old one. Such a record has a `meta` entry without `score`. It is repaired from the saved old answers at the next recompute or the next answer. If the server is already back on `LEGACY_SUM`, switch to `EVIDENCE_STEP`, run `recompute-all` and switch back, because a recompute is refused under `LEGACY_SUM`.
 
 ## 8. Running Migrations and Seeders
 
