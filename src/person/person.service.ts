@@ -1,11 +1,17 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Person } from '../entities/person.entity';
 import { Relationships } from '../entities/relationships.entity';
-import { IsNull, Repository } from 'typeorm';
+import * as bcrypt from 'bcrypt';
+import { In, IsNull, Repository } from 'typeorm';
+import { normalizeUserRole, type UserRole } from '../access/access.constants';
 import { CreatePersonDto } from './dto/create-person.dto';
 import { UpdatePersonDto } from './dto/update-person.dto';
-import * as bcrypt from 'bcrypt';
 
 @Injectable()
 export class PersonService {
@@ -21,6 +27,8 @@ export class PersonService {
       .createQueryBuilder('person')
       .where('person.deletedAt IS NULL')
       .orderBy('person.createdAt', 'DESC')
+      // Accounts made in one import share a time; without this a page may skip some
+      .addOrderBy('person.id', 'ASC')
       .skip((page - 1) * limit)
       .take(limit)
       .getManyAndCount();
@@ -48,13 +56,30 @@ export class PersonService {
   }
 
   async createPerson(dto: CreatePersonDto): Promise<any> {
-    const newPerson = this.personRepository.create(dto); // creates a new person entity object
+    // The database keeps usernames unique, deleted accounts included
+    const taken = await this.personRepository.findOne({
+      where: { username: dto.username },
+      withDeleted: true,
+    });
+    if (taken) {
+      throw new ConflictException('Username already exists');
+    }
+
+    const newPerson = this.personRepository.create({
+      name: dto.name,
+      yob: dto.yob,
+      username: dto.username,
+      password: await bcrypt.hash(dto.password, 10),
+      role: 'STUDENT',
+    });
     const savedPerson = await this.personRepository.save(newPerson); // saves the person entity object to DB
 
     return {
       id: savedPerson.id,
       name: savedPerson.name,
       yob: savedPerson.yob,
+      username: savedPerson.username,
+      role: savedPerson.role,
     };
   }
 
@@ -71,7 +96,30 @@ export class PersonService {
     return this.personRepository.save(person);
   }
 
-  async softDeletePerson(personId: string): Promise<any> {
+  async changeRole(personId: string, role: UserRole, adminId: string) {
+    // Keeps at least one URF_ADMIN: nobody can remove their own admin role
+    // (Postgres matches uuids in any letter case, so compare them that way)
+    if (personId.toLowerCase() === adminId.toLowerCase()) {
+      throw new ForbiddenException('You cannot change your own role');
+    }
+
+    const result = await this.personRepository.update(
+      { id: personId, deletedAt: IsNull() },
+      { role },
+    );
+    if (!result.affected) {
+      throw new NotFoundException(`Person with id ${personId} not found`);
+    }
+
+    return { id: personId, role };
+  }
+
+  async softDeletePerson(personId: string, adminId: string): Promise<any> {
+    // As in changeRole: keeps at least one URF_ADMIN
+    if (personId.toLowerCase() === adminId.toLowerCase()) {
+      throw new ForbiddenException('You cannot delete your own account');
+    }
+
     const person = await this.personRepository.findOne({
       where: { id: personId, deletedAt: IsNull() },
     });
@@ -87,61 +135,38 @@ export class PersonService {
     return successMsg;
   }
 
-  async getMyChildren(educatorId: string): Promise<any> {
+  async getMyChildren(personId: string, role?: string): Promise<any> {
     const relationships = await this.relationshipsRepository.find({
       where: {
-        personId: educatorId,
-        relationType: 'educator',
+        personId,
+        // 'educator' links predate the access rules: listed, but they grant no access to scores
+        relationType: In(
+          normalizeUserRole(role) === 'PARENT' ? ['PARENT_CHILD'] : ['TEACHER_STUDENT', 'educator'],
+        ),
+        deletedAt: IsNull(),
       },
       relations: ['relatedPerson'],
     });
 
-    return relationships
-      .filter((r) => r.relatedPerson && !r.relatedPerson.deletedAt)
-      .map((r) => {
-        const person = r.relatedPerson!;
-        return {
-          id: person.id,
-          name: person.name,
-          username: person.username,
-          yob: person.yob,
-          role: person.role,
-          createdAt: person.createdAt,
-        };
-      });
-  }
-
-  async addChild(
-    educatorId: string,
-    dto: CreatePersonDto,
-  ): Promise<any> {
-    const hashedPassword = await bcrypt.hash(dto.name.toLowerCase().replace(/\s+/g, '_'), 10);
-
-    const child = this.personRepository.create({
-      name: dto.name,
-      yob: dto.yob,
-      username: `${dto.name.toLowerCase().replace(/\s+/g, '_')}_${Date.now()}`,
-      password: hashedPassword,
-      role: 'user',
-    });
-
-    const savedChild = await this.personRepository.save(child);
-
-    const relationship = this.relationshipsRepository.create({
-      personId: educatorId,
-      relatedPersonId: savedChild.id,
-      relationType: 'educator',
-    });
-
-    await this.relationshipsRepository.save(relationship);
-
-    return {
-      id: savedChild.id,
-      name: savedChild.name,
-      username: savedChild.username,
-      yob: savedChild.yob,
-      role: savedChild.role,
-      createdAt: savedChild.createdAt,
-    };
+    // Keyed by id: a student can have both an old and a new link
+    const students = new Map<string, Person>();
+    const withAccess = new Set<string>();
+    for (const { relatedPerson, relationType } of relationships) {
+      if (relatedPerson && !relatedPerson.deletedAt) {
+        students.set(relatedPerson.id, relatedPerson);
+        if (relationType !== 'educator') {
+          withAccess.add(relatedPerson.id);
+        }
+      }
+    }
+    return [...students.values()].map((person) => ({
+      id: person.id,
+      name: person.name,
+      username: person.username,
+      yob: person.yob,
+      role: person.role,
+      createdAt: person.createdAt,
+      hasAccess: withAccess.has(person.id),
+    }));
   }
 }

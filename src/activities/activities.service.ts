@@ -1,10 +1,19 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Intelligence } from '../entities/intelligence.entity';
 import { Physical } from '../entities/physical.entity';
 import { Activity } from '../entities/activity.entity';
 import { Assessment } from '../entities/assessment.entity';
+import { filterActiveActivitiesForVersion } from './active-activities.helper';
+import {
+  INTELLIGENCE_KEYS,
+  readOldScore,
+  toActivityAttributeKey,
+  toLegacyIntelligenceKey,
+} from '../constants/intelligence.constants';
+import { readNewPhysicalScores } from '../scoring/physical-scores';
+import { SettingsService } from '../settings/settings.service';
 
 const PHYSICAL_ATTRIBUTES = [
   'vision',
@@ -69,6 +78,7 @@ export class ActivitiesService {
     private readonly activityRepository: Repository<Activity>,
     @InjectRepository(Assessment)
     private readonly assessmentRepository: Repository<Assessment>,
+    private readonly settingsService: SettingsService,
   ) {
     this.loadActivities();
   }
@@ -110,7 +120,11 @@ export class ActivitiesService {
     }
   }
 
-  getActivities(page: number = 1, limit: number = 5, assessmentId?: string): {
+  getActivities(
+    page: number = 1,
+    limit: number = 5,
+    assessmentId?: string,
+  ): {
     questions: QuestionActivity[];
     pagination: {
       page: number;
@@ -125,17 +139,19 @@ export class ActivitiesService {
     // This would require either:
     // 1. Adding assessment metadata to the JSON file
     // 2. Using entity-based activities from the database (via /activities/entity endpoint)
-    // For now, assessmentId is accepted but ignored for compatibility
-    
+    // For now, page and assessmentId are accepted but ignored for compatibility
+    void page;
+    void assessmentId;
+
     const total = this.activitiesData.questions.length;
-    
+
     // Create a copy of all activities and shuffle them each time
     const shuffled = [...this.activitiesData.questions];
     for (let i = shuffled.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
-    
+
     // Return only the requested number of random activities
     const questions = shuffled.slice(0, limit);
     const totalPages = Math.ceil(total / limit);
@@ -163,8 +179,16 @@ export class ActivitiesService {
 
   private mergeMetadataFields(dto: CreateActivityDto | UpdateActivityDto): Record<string, unknown> {
     const presentationKeys = [
-      'key', 'label', 'icon', 'title', 'subtitle',
-      'snippet', 'description', 'paragraph1', 'paragraph2', 'media',
+      'key',
+      'label',
+      'icon',
+      'title',
+      'subtitle',
+      'snippet',
+      'description',
+      'paragraph1',
+      'paragraph2',
+      'media',
     ] as const;
 
     const merged: Record<string, unknown> = { ...(dto.metadata || {}) };
@@ -178,9 +202,39 @@ export class ActivitiesService {
     return merged;
   }
 
-  private stripPresentationFields(dto: CreateActivityDto | UpdateActivityDto): Omit<typeof dto, 'key' | 'label' | 'icon' | 'title' | 'subtitle' | 'snippet' | 'description' | 'paragraph1' | 'paragraph2' | 'media'> {
-    const { key, label, icon, title, subtitle, snippet, description, paragraph1, paragraph2, media, ...rest } = dto as any;
-    return rest;
+  private stripPresentationFields(
+    dto: CreateActivityDto | UpdateActivityDto,
+  ): Omit<
+    typeof dto,
+    | 'key'
+    | 'label'
+    | 'icon'
+    | 'title'
+    | 'subtitle'
+    | 'snippet'
+    | 'description'
+    | 'paragraph1'
+    | 'paragraph2'
+    | 'media'
+  > {
+    const presentationKeys = [
+      'key',
+      'label',
+      'icon',
+      'title',
+      'subtitle',
+      'snippet',
+      'description',
+      'paragraph1',
+      'paragraph2',
+      'media',
+    ] as const;
+
+    const rest: Record<string, unknown> = { ...(dto as Record<string, unknown>) };
+    for (const field of presentationKeys) {
+      delete rest[field];
+    }
+    return rest as any;
   }
 
   // CRUD operations for entity-based activities
@@ -190,9 +244,7 @@ export class ActivitiesService {
     });
 
     if (!assessment) {
-      throw new NotFoundException(
-        `Assessment with ID ${createActivityDto.assessmentId} not found`,
-      );
+      throw new NotFoundException(`Assessment with ID ${createActivityDto.assessmentId} not found`);
     }
 
     const metadata = this.mergeMetadataFields(createActivityDto);
@@ -203,18 +255,46 @@ export class ActivitiesService {
   }
 
   async findAllActivities(): Promise<Activity[]> {
-    return await this.activityRepository.find({
+    const activities = await this.activityRepository.find({
+      where: { isActive: true },
       relations: ['assessment'],
       order: { createdAt: 'DESC' },
     });
+
+    const groupedByAssessment = new Map<
+      string,
+      { activeVersion?: number | null; items: Activity[] }
+    >();
+    for (const activity of activities) {
+      const bucketKey = activity.assessmentId ?? '__none__';
+      const bucket = groupedByAssessment.get(bucketKey);
+      if (bucket) {
+        bucket.items.push(activity);
+      } else {
+        groupedByAssessment.set(bucketKey, {
+          activeVersion: activity.assessment?.activeVersion,
+          items: [activity],
+        });
+      }
+    }
+
+    const filtered: Activity[] = [];
+    for (const bucket of groupedByAssessment.values()) {
+      filtered.push(...filterActiveActivitiesForVersion(bucket.items, bucket.activeVersion));
+    }
+    return filtered;
   }
 
   async findActivitiesByAssessment(assessmentId: string): Promise<Activity[]> {
-    return await this.activityRepository.find({
-      where: { assessmentId },
+    const assessment = await this.assessmentRepository.findOne({
+      where: { id: assessmentId },
+    });
+    const activities = await this.activityRepository.find({
+      where: { assessmentId, isActive: true },
       relations: ['assessment'],
       order: { createdAt: 'DESC' },
     });
+    return filterActiveActivitiesForVersion(activities, assessment?.activeVersion);
   }
 
   async findOneActivity(id: string): Promise<Activity> {
@@ -233,7 +313,10 @@ export class ActivitiesService {
   async updateActivity(id: string, updateActivityDto: UpdateActivityDto): Promise<Activity> {
     const activity = await this.findOneActivity(id);
 
-    if (updateActivityDto.assessmentId && updateActivityDto.assessmentId !== activity.assessmentId) {
+    if (
+      updateActivityDto.assessmentId &&
+      updateActivityDto.assessmentId !== activity.assessmentId
+    ) {
       const assessment = await this.assessmentRepository.findOne({
         where: { id: updateActivityDto.assessmentId },
       });
@@ -243,6 +326,8 @@ export class ActivitiesService {
           `Assessment with ID ${updateActivityDto.assessmentId} not found`,
         );
       }
+      // On save, TypeORM takes the ID from the loaded relation, not from assessmentId
+      activity.assessment = assessment;
     }
 
     const metadata = this.mergeMetadataFields({
@@ -260,6 +345,7 @@ export class ActivitiesService {
     await this.activityRepository.softRemove(activity);
   }
 
+  /** Only the scores of the scoring method that is on; the record holds both. */
   async getIntelligences(personId: string): Promise<{ intelligences: Record<string, number> }> {
     const intelligence = await this.intelligenceRepository.findOne({
       where: { personId },
@@ -277,8 +363,17 @@ export class ActivitiesService {
       };
     }
 
+    const { model, start } = await this.settingsService.getScoringSettings();
     return {
-      intelligences: intelligence.data,
+      intelligences: Object.fromEntries(
+        INTELLIGENCE_KEYS.map((key) => {
+          if (model === 'EVIDENCE_STEP') {
+            const name = toLegacyIntelligenceKey(key);
+            return [name, Number(intelligence.data[name] ?? start)];
+          }
+          return [toActivityAttributeKey(key), readOldScore(intelligence, key, start)];
+        }),
+      ),
     };
   }
 
@@ -286,6 +381,11 @@ export class ActivitiesService {
     const physical = await this.physicalRepository.findOne({
       where: { personId },
     });
+
+    const { model, start } = await this.settingsService.getScoringSettings();
+    if (physical && model === 'EVIDENCE_STEP') {
+      return { physical: readNewPhysicalScores(physical, start) };
+    }
 
     if (!physical || !physical.data) {
       const baseScore = this.activitiesData.scoring.baseScore;
@@ -296,7 +396,9 @@ export class ActivitiesService {
       return { physical: initialScores };
     }
 
-    return { physical: physical.data };
+    // A student who only answered under the new scoring has no old scores
+    return Object.keys(physical.data).length > 0
+      ? { physical: physical.data }
+      : { physical: Object.fromEntries(PHYSICAL_ATTRIBUTES.map((attr) => [attr, start])) };
   }
 }
-

@@ -5,6 +5,7 @@
   "author": "",
   "private": true,
   "license": "UNLICENSED",
+  "packageManager": "pnpm@10.15.1",
   "scripts": {
     "build": "nest build",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
@@ -26,6 +27,9 @@
     "test:e2e": "jest --config ./test/jest-e2e.json",
     "typeorm": "ts-node -r tsconfig-paths/register node_modules/typeorm/cli.js",
     "migration:run": "npm run typeorm migration:run -- -d ./src/typeorm.config.ts",
+    "seed:lens": "ts-node -r tsconfig-paths/register src/scripts/seed-lens.ts",
+    "seed:twinworks": "ts-node -r tsconfig-paths/register src/scripts/seed-twinworks.ts",
+    "seed:access": "ts-node -r tsconfig-paths/register src/scripts/seed-access.ts",
     "migration:run:prod": "npm run typeorm migration:run -- -d ./dist/typeorm.config.js",
     "migration:generate": "npm run typeorm -- -d ./src/typeorm.config.ts migration:generate src/migrations/$name",
     "migration:create": "npm run typeorm -- migration:create ./src/migrations/$npm_config_name",
@@ -102,7 +106,13 @@
     "rootDir": "src",
     "testRegex": ".*\\.spec\\.ts$",
     "transform": {
-      "^.+\\.(t|j)s$": "ts-jest"
+      "^.+\\.ts$": "ts-jest"
+    },
+    "moduleNameMapper": {
+      "^pg$": "<rootDir>/../node_modules/pg/lib/index.js"
+    },
+    "testEnvironmentOptions": {
+      "customExportConditions": ["node", "node-addons", "require", "default"]
     },
     "collectCoverageFrom": [
       "**/*.(t|j)s"

@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, MaxLength } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, MaxLength } from 'class-validator';
 
 export class CreateAssessmentDto {
   @IsString()
@@ -9,5 +9,12 @@ export class CreateAssessmentDto {
   @IsString()
   @IsNotEmpty()
   description: string;
-}
 
+  @IsString()
+  @IsOptional()
+  introduction?: string;
+
+  @IsString()
+  @IsOptional()
+  conclusion?: string;
+}
