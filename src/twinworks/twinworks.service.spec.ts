@@ -11,7 +11,11 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { REQUIRE_PERMISSION_KEY } from '../access/require-permission.decorator';
-import { INTELLIGENCE_KEYS, toLegacyIntelligenceKey } from '../constants/intelligence.constants';
+import {
+  INTELLIGENCE_KEYS,
+  toActivityAttributeKey,
+  toLegacyIntelligenceKey,
+} from '../constants/intelligence.constants';
 import type { Intelligence } from '../entities/intelligence.entity';
 import type { Person } from '../entities/person.entity';
 import type { Physical } from '../entities/physical.entity';
@@ -294,6 +298,36 @@ describe('TwinWorksService, DTO, and Controller (D1, D2, D3)', () => {
       expect((await service.rehearse(request)).legalConditions).toEqual([
         { condition: 'LC-NEW', law: null, actions: [] },
       ]);
+    });
+
+    it.each([
+      ['LEGACY_SUM', 30],
+      ['EVIDENCE_STEP', 90],
+    ])('uses only the scores of %s when both are stored', async (scoringModel, expected) => {
+      const { service, lensService, intelligences } = createServiceHarness();
+      const record = intelligences.find((i) => i.personId === P02_UUID)!;
+      const entry = { clearCount12m: 8, lastEvidenceAt: null, band: 'GREEN', reCheckDue: false };
+      const names = INTELLIGENCE_KEYS.map(toLegacyIntelligenceKey);
+      record.data = Object.fromEntries([
+        ...INTELLIGENCE_KEYS.map((k) => [toActivityAttributeKey(k), 30]),
+        ...names.map((name) => [name, 90]),
+      ]);
+      record.meta = Object.fromEntries(names.map((name) => [name, entry])) as Intelligence['meta'];
+      lensService.getPhysicalResults.mockResolvedValueOnce({ scoringModel, results: [] });
+
+      const res = await service.rehearse({ personId: P02_UUID, roleId: 'R01', supports: [] });
+      expect(res.intelligenceLines.map((line) => line.student)).toEqual(Array(8).fill(expected));
+    });
+
+    it('refuses under the old scoring when a student only has scores of the new one', async () => {
+      const { service, intelligences } = createServiceHarness();
+      const record = intelligences.find((i) => i.personId === P02_UUID)!;
+      record.meta = Object.fromEntries(
+        Object.keys(record.data).map((name) => [name, { band: 'GREEN' }]),
+      ) as unknown as Intelligence['meta'];
+      await expect(
+        service.rehearse({ personId: P02_UUID, roleId: 'R01', supports: [] }),
+      ).rejects.toThrow('Intelligence profile not found');
     });
 
     it('counts a physical score with too few answers for a band as not known yet', async () => {

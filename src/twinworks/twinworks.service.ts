@@ -7,6 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { normalizeUserRole } from '../access/access.constants';
+import { scoresOfModel } from '../constants/intelligence.constants';
 import { legalConditions as legalConditionsSeed } from '../data/seed/TwinWorks_Seed.json';
 import { Intelligence } from '../entities/intelligence.entity';
 import { Person } from '../entities/person.entity';
@@ -168,7 +169,9 @@ export class TwinWorksService {
     const intelligence = await this.intelligenceRepository.findOne({
       where: { personId: dto.personId },
     });
-    if (!intelligence || !intelligence.data) {
+    // A student who only answered under the other scoring method has no profile under this one
+    const scores = intelligence && scoresOfModel(intelligence, physicalResults.scoringModel);
+    if (!scores || Object.keys(scores).length === 0) {
       throw new UnprocessableEntityException(
         `Intelligence profile not found for person ${dto.personId}`,
       );
@@ -176,7 +179,7 @@ export class TwinWorksService {
 
     let profile;
     try {
-      profile = resolveIntelligenceProfile(intelligence.data, intelligence.meta);
+      profile = resolveIntelligenceProfile(scores, intelligence.meta);
     } catch (error) {
       const detail = error instanceof Error ? error.message : 'Incomplete intelligence profile';
       throw new UnprocessableEntityException(detail);
